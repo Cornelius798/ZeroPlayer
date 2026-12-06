@@ -11,23 +11,10 @@
 
 流媒体式的浏览体验 · 无缝连播 · 官方弹幕
 
-[![Release](https://img.shields.io/github/v/release/ZainCheung/smovie?color=e50914)](https://github.com/ZainCheung/smovie/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#安装)
+[![Release](https://img.shields.io/github/v/release/Cornelius798/ZeroPlayer?color=e50914)](https://github.com/Cornelius798/ZeroPlayer/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#安装)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-
-<img src="docs/screenshot-home.webp" alt="首页" />
-
-<table>
-  <tr>
-    <td><img src="docs/screenshot-player.webp" alt="播放" /></td>
-    <td><img src="docs/screenshot-details.webp" alt="详情" /></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshot-category.webp" alt="分类" /></td>
-    <td><img src="docs/screenshot-charts.webp" alt="排行榜" /></td>
-  </tr>
-</table>
 
 </div>
 
@@ -44,12 +31,11 @@
 
 ## 安装
 
-从 [Releases](https://github.com/ZainCheung/smovie/releases/latest) 下载对应平台的安装包：
+从 [Releases](https://github.com/Cornelius798/ZeroPlayer/releases/latest) 下载对应平台的安装包：
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS（Apple 芯片 / Intel） | `.dmg`，已签名并公证 |
-| Windows（x64 / ARM64） | `smovie-setup-*.exe` |
+| Windows（x64 / ARM64） | `ZeroPlayer-setup-*.exe` |
 | Linux（x64 / ARM64） | `.deb` 或 `.tar.gz` |
 
 ## 快捷键

@@ -1,0 +1,13 @@
+{
+  "name": "zeroplayer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "mygo dev",
+    "build": "mygo build"
+  },
+  "devDependencies": {
+    "mygo-cli": "^0.7.4"
+  }
+}
