@@ -161,8 +161,8 @@ func TestHEVCNonWindows(t *testing.T) {
 	}
 }
 
-// The embedded .appx is present and intact, so the single-file
-// portable exe can install HEVC without the .appx beside it.
+// The embedded .appx is present and intact, so the exe can install
+// HEVC without the .appx beside it.
 func TestHEVCEmbeddedAppx(t *testing.T) {
 	if len(embeddedHEVCAppx) == 0 {
 		t.Fatal("embedded .appx is empty")

@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // exeDir is the directory holding the running executable.
@@ -16,30 +15,25 @@ func exeDir() string {
 }
 
 // portableMode is whether the app runs portable: a portable.txt marker
-// sits next to the exe, or the exe filename itself contains "portable"
-// (the standalone portable release, e.g.
-// zeroplayer-portable-1.0.1-windows-amd64.exe, which ships as a single
-// file with no marker). The app then keeps config, cache and covers
-// beside the exe (in data/), never in the OS user dirs, so deleting the
-// folder leaves nothing behind. Tests set configOverride, which
+// sits next to the binary. The app then keeps config, cache and covers
+// beside the binary (in data/), never in the OS user dirs, so deleting
+// the folder leaves nothing behind. Tests set configOverride, which
 // disables it.
 func portableMode() bool {
-	exe, err := os.Executable()
-	if err != nil {
+	if configOverride != "" {
 		return false
 	}
-	return portableModeFor(exe)
+	bin, err := os.Executable()
+	if err != nil || bin == "" {
+		return false
+	}
+	return hasPortableMarker(bin)
 }
 
-// portableModeFor decides portable mode for a given exe path.
-func portableModeFor(exe string) bool {
-	if configOverride != "" || exe == "" {
-		return false
-	}
-	if strings.Contains(strings.ToLower(filepath.Base(exe)), "portable") {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(filepath.Dir(exe), "portable.txt"))
+// hasPortableMarker reports whether a portable.txt marker sits next to
+// the given binary.
+func hasPortableMarker(path string) bool {
+	_, err := os.Stat(filepath.Join(filepath.Dir(path), "portable.txt"))
 	return err == nil
 }
 

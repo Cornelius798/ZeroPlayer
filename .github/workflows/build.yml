@@ -86,26 +86,6 @@ jobs:
             rm -rf "$tmp"
           done
           ls build/windows-*/*.zip
-      # Standalone portable EXE for Windows: the same exe from the
-      # tar.gz, renamed so its filename marks it portable (portableMode
-      # checks the exe name), so it runs portable as a single file with
-      # no marker. The tar.gz stays: the self-updater downloads it for
-      # full updates (update-*.json points at it).
-      - name: Make portable EXE (Windows)
-        if: matrix.name == 'Windows'
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for f in build/windows-*/*.tar.gz; do
-            dir=$(dirname "$f")
-            base=$(basename "$f" .tar.gz)
-            exename=$(echo "$base" | sed -E 's/^([^-]+)-([0-9])/\1-portable-\2/')
-            tmp=$(mktemp -d)
-            tar -xzf "$f" -C "$tmp"
-            cp "$tmp/ZeroPlayer.exe" "$dir/$exename.exe"
-            rm -rf "$tmp"
-          done
-          ls build/windows-*/*-portable-*.exe
       - name: Check the build made its updates
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -120,7 +100,6 @@ jobs:
           path: |
             build/*/*.dmg
             build/*/*-setup-*.exe
-            build/*/*-portable-*.exe
             build/*/*.deb
             build/*/*.tar.gz
             build/*/*.zip
@@ -134,7 +113,7 @@ jobs:
         run: |
           shopt -s nullglob
           gh release upload "$GITHUB_REF_NAME" --clobber \
-            build/*/*.dmg build/*/*-setup-*.exe build/*/*-portable-*.exe build/*/*.deb build/*/*.tar.gz build/*/*.zip build/*/*.delta
+            build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.tar.gz build/*/*.zip build/*/*.delta
           # The manifests last: apps read them from the latest release.
           gh release upload "$GITHUB_REF_NAME" --clobber build/*/update-*.json
 

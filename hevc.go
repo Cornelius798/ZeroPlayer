@@ -32,10 +32,10 @@ const (
 	hevcAppxFile    = "HEVCVideoExtension.appx"
 )
 
-// embeddedHEVCAppx is the bundled official .appx, embedded so the
-// single-file portable exe can install HEVC without the .appx sitting
-// beside it. The on-disk .appx still wins when present (the ZIP and the
-// installer ship it); the embedded copy is only the fallback.
+// embeddedHEVCAppx is the bundled official .appx, embedded so the exe
+// can install HEVC without the .appx sitting beside it. The on-disk
+// .appx still wins when present (the ZIP and the installer ship it);
+// the embedded copy is only the fallback.
 //
 //go:embed resources/HEVCVideoExtension.appx
 var embeddedHEVCAppx []byte
@@ -133,11 +133,10 @@ func fileExists(p string) bool {
 
 // defaultHEVCAppxPath is the bundled .appx: the app's resources
 // directory (the exe's directory on Windows), or resources/ under the
-// working directory when run from source. When no on-disk copy exists —
-// the single-file portable exe — the embedded copy is written to a temp
-// file once and that path is returned, so the install still works. It
-// returns where it looked even when the file is missing, so the error
-// names the place.
+// working directory when run from source. When no on-disk copy exists,
+// the embedded copy is written to a temp file once and that path is
+// returned, so the install still works. It returns where it looked even
+// when the file is missing, so the error names the place.
 func defaultHEVCAppxPath() string {
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
 		if p := filepath.Join(dir, hevcAppxFile); fileExists(p) {
