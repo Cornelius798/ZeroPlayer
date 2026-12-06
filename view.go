@@ -108,6 +108,13 @@ func (a *app) view(c *ui.Context) {
 		}
 		a.setPlayerFull(false)
 	}
+	if a.compactMode {
+		if a.page == "watch" {
+			a.compactPlayer(c)
+			return
+		}
+		a.setCompactMode(false)
+	}
 	st := a.scroll(a.page)
 	ui.Box(c).Fill().Children(func() {
 		ui.Scroll(c.Key(a.page)).Fill().TrackScroll(st).Children(func() {

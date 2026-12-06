@@ -161,6 +161,36 @@ func TestHEVCNonWindows(t *testing.T) {
 	}
 }
 
+// The embedded .appx is present and intact, so the single-file
+// portable exe can install HEVC without the .appx beside it.
+func TestHEVCEmbeddedAppx(t *testing.T) {
+	if len(embeddedHEVCAppx) == 0 {
+		t.Fatal("embedded .appx is empty")
+	}
+	if got := len(embeddedHEVCAppx); got != 2491371 {
+		t.Errorf("embedded .appx size: got %d, want 2491371", got)
+	}
+	if string(embeddedHEVCAppx[:2]) != "PK" {
+		t.Errorf("embedded .appx does not start with the ZIP magic PK")
+	}
+	// The temp-file fallback writes the same bytes, once.
+	embeddedHEVCAppxPath = ""
+	p1 := writeEmbeddedHEVCAppx()
+	if p1 == "" {
+		t.Fatal("writeEmbeddedHEVCAppx returned no path")
+	}
+	if p2 := writeEmbeddedHEVCAppx(); p2 != p1 {
+		t.Errorf("second write returned %q, want the cached %q", p2, p1)
+	}
+	got, err := os.ReadFile(p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(embeddedHEVCAppx) || string(got[:2]) != "PK" {
+		t.Errorf("temp .appx is not the embedded bytes: %d bytes", len(got))
+	}
+}
+
 // The settings row text for each outcome.
 func TestHEVCStatusText(t *testing.T) {
 	cases := []struct {

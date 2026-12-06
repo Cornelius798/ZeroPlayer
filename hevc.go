@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"os"
 	"os/exec"
@@ -30,6 +31,44 @@ const (
 	hevcPackageName = "Microsoft.HEVCVideoExtension"
 	hevcAppxFile    = "HEVCVideoExtension.appx"
 )
+
+// embeddedHEVCAppx is the bundled official .appx, embedded so the
+// single-file portable exe can install HEVC without the .appx sitting
+// beside it. The on-disk .appx still wins when present (the ZIP and the
+// installer ship it); the embedded copy is only the fallback.
+//
+//go:embed resources/HEVCVideoExtension.appx
+var embeddedHEVCAppx []byte
+
+// embeddedHEVCAppxPath is the temp file the embedded .appx was written
+// to, once per process. The OS cleans TEMP; it is never deleted mid-run.
+var embeddedHEVCAppxPath string
+
+// writeEmbeddedHEVCAppx writes the embedded .appx to a temp file once
+// and returns its path, or "" when it cannot be written.
+func writeEmbeddedHEVCAppx() string {
+	if embeddedHEVCAppxPath != "" {
+		return embeddedHEVCAppxPath
+	}
+	if len(embeddedHEVCAppx) == 0 {
+		return ""
+	}
+	f, err := os.CreateTemp("", "HEVCVideoExtension-*.appx")
+	if err != nil {
+		return ""
+	}
+	if _, err := f.Write(embeddedHEVCAppx); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return ""
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name())
+		return ""
+	}
+	embeddedHEVCAppxPath = f.Name()
+	return embeddedHEVCAppxPath
+}
 
 // hevcRunner runs a PowerShell script, returning its stdout. An error
 // carries the last line of stderr, as the detail of a failure.
@@ -94,8 +133,11 @@ func fileExists(p string) bool {
 
 // defaultHEVCAppxPath is the bundled .appx: the app's resources
 // directory (the exe's directory on Windows), or resources/ under the
-// working directory when run from source. It returns where it looked
-// even when the file is missing, so the error names the place.
+// working directory when run from source. When no on-disk copy exists —
+// the single-file portable exe — the embedded copy is written to a temp
+// file once and that path is returned, so the install still works. It
+// returns where it looked even when the file is missing, so the error
+// names the place.
 func defaultHEVCAppxPath() string {
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
 		if p := filepath.Join(dir, hevcAppxFile); fileExists(p) {
@@ -108,6 +150,9 @@ func defaultHEVCAppxPath() string {
 		}
 	}
 	if p, err := filepath.Abs(filepath.Join("resources", hevcAppxFile)); err == nil && fileExists(p) {
+		return p
+	}
+	if p := writeEmbeddedHEVCAppx(); p != "" {
 		return p
 	}
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {

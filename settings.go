@@ -128,8 +128,6 @@ func (a *app) syncSettings() {
 		a.server.setPrefs(cur.HoldLock, cur.AutoNext)
 		a.tellPlayer("smovie.holdLock", cur.HoldLock)
 		a.tellPlayer("smovie.autoNext", cur.AutoNext)
-		a.tellPip("smovie.holdLock", cur.HoldLock)
-		a.tellPip("smovie.autoNext", cur.AutoNext)
 	}
 	if cur.PanelFullScreen != a.saved.PanelFullScreen {
 		a.server.hostFS.Store(a.hostFullScreen())

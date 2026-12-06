@@ -23,6 +23,13 @@ import (
 
 const navHeight = 64
 
+// mainMinWidth and mainMinHeight are the main window's minimum size,
+// restored when compact mode leaves.
+const (
+	mainMinWidth  = 900
+	mainMinHeight = 600
+)
+
 // feed is a list of series loaded page by page.
 type feed struct {
 	items      []hongguo.Series
@@ -123,10 +130,19 @@ type app struct {
 	windowedBefore bool
 	// fullPanel shows the episode's panel beside the player in full screen.
 	fullPanel bool
-	// pipWin and pipPlayer are the picture-in-picture window and its
-	// player, when open; nil otherwise.
-	pipWin    *mygo.Window
-	pipPlayer *mygo.WebView
+	// compactMode is the standalone-player mode: the main window
+	// shows only the player, sized to the video, floating on top.
+	// compactSavedBounds and compactSavedOnTop are the window to
+	// restore when it leaves; compactSaved says the bounds were
+	// saved (a fullscreen or maximized window has none to save).
+	compactMode        bool
+	compactSaved       bool
+	compactSavedBounds mygo.Rectangle
+	compactSavedOnTop  bool
+	// compactResizing is a programmatic compact resize in flight:
+	// the window's own OnResize ignores the resize it causes, so
+	// the aspect snap never chases itself.
+	compactResizing bool
 	// panelFull is the setting: on macOS, the app fills the screen with
 	// the player, as hostFullScreen says.
 	panelFull bool
@@ -495,7 +511,6 @@ func (a *app) playAt(index int, start float64) {
 	a.lib.setPlaying(key)
 	a.server.setCurrent(info)
 	a.tellPlayer("smovie.load", info)
-	a.tellPip("smovie.load", info)
 	a.playSeq++
 	seq := a.playSeq
 	go func() {
@@ -517,7 +532,6 @@ func (a *app) playAt(index int, start float64) {
 					if seq == a.playSeq && n.err == nil && a.detail != nil {
 						info := a.episode(next, a.resumeAt(next))
 						a.tellPlayer("smovie.preroll", info)
-						a.tellPip("smovie.preroll", info)
 					}
 				})
 			}()
@@ -655,6 +669,24 @@ func (a *app) fullScreen(to string) {
 	})
 }
 
+// compact is the player page's request for compact (standalone-player)
+// mode: "on", "off" or "toggle".
+func (a *app) compact(to string) {
+	if a.win == nil {
+		return
+	}
+	a.win.Update(func() {
+		switch to {
+		case "on":
+			a.setCompactMode(true)
+		case "off":
+			a.setCompactMode(false)
+		case "toggle":
+			a.setCompactMode(!a.compactMode)
+		}
+	})
+}
+
 // setFullPanel opens or closes the panel beside the player in full screen.
 func (a *app) setFullPanel(on bool) {
 	if on && !a.playerFull || on == a.fullPanel {
@@ -670,6 +702,9 @@ func (a *app) setFullPanel(on bool) {
 func (a *app) setPlayerFull(on bool) {
 	if on == a.playerFull || on && a.page != "watch" {
 		return
+	}
+	if on && a.compactMode {
+		a.setCompactMode(false)
 	}
 	a.playerFull = on
 	a.setFullPanel(false)
@@ -690,7 +725,13 @@ func (a *app) setPlayerFull(on bool) {
 }
 
 func (a *app) meta(vid string, w, h int) {
-	a.win.Update(func() { a.aspects[vid] = float32(w) / float32(h) })
+	a.win.Update(func() {
+		a.aspects[vid] = float32(w) / float32(h)
+		if a.compactMode {
+			// A new episode's shape re-fits the compact window.
+			a.fitCompactToVideo()
+		}
+	})
 }
 
 func (a *app) isCurrent(vid string) bool {
@@ -745,17 +786,7 @@ func main() {
 	if a.signerURL != "" {
 		_ = hongguo.SetSignerConfig(a.signerURL, a.signerToken)
 	}
-	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, pip: func(pos float64) {
-		if a.win == nil {
-			return
-		}
-		a.win.Update(func() { a.openPip(pos) })
-	}, pipClose: func(pos float64) {
-		if a.win == nil {
-			return
-		}
-		a.win.Update(func() { a.closePipAndResume(pos) })
-	}})
+	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -771,8 +802,8 @@ func main() {
 			Title:             "ZeroPlayer",
 			Width:             1280,
 			Height:            820,
-			MinWidth:          900,
-			MinHeight:         600,
+			MinWidth:          mainMinWidth,
+			MinHeight:         mainMinHeight,
 			StateKey:          "main",
 			TitleBarStyle:     mygo.TitleBarHiddenInset,
 			TitleBarHeight:    navHeight,
@@ -785,6 +816,28 @@ func main() {
 		win.OnMaximize(func() { win.Invalidate() })
 		win.OnUnmaximize(func() { win.Invalidate() })
 		win.OnEnterFullScreen(func() { win.Invalidate() })
+		// In compact mode, a resize snaps the window back to the
+		// video's aspect ratio, so it never letterboxes.
+		win.OnResize(func() {
+			if !a.compactMode {
+				return
+			}
+			if a.compactResizing {
+				// This resize is the one the snap asked for.
+				a.compactResizing = false
+				return
+			}
+			a.fitCompactToVideo()
+		})
+		// In compact mode, closing the window returns to the full UI
+		// instead of quitting — the standalone page's close guard.
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if !a.compactMode {
+				return
+			}
+			e.PreventDefault()
+			a.setCompactMode(false)
+		})
 		// Leaving full screen by the system's means, such as F11, leaves the player's too.
 		win.OnLeaveFullScreen(func() {
 			win.Update(func() {
