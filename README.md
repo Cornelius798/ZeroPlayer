@@ -35,7 +35,7 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows（x64 / ARM64） | `ZeroPlayer-setup-*.exe` |
+| Windows（x64 / ARM64） | `ZeroPlayer-setup-*.exe`（安装包） / `ZeroPlayer-portable-*.zip`（便携版，解压即用） |
 | Linux（x64 / ARM64） | `.deb` 或 `.tar.gz` |
 
 ## 快捷键
