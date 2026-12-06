@@ -38,6 +38,34 @@ func TestCacheDirOverride(t *testing.T) {
 	}
 }
 
+// TestPortableModeFor: the exe filename alone marks a portable release,
+// and a portable.txt marker next to a plain exe does the same.
+func TestPortableModeFor(t *testing.T) {
+	old := configOverride
+	configOverride = ""
+	defer func() { configOverride = old }()
+
+	// A portable-named exe is portable with no marker file anywhere.
+	if !portableModeFor(filepath.Join(t.TempDir(), "zeroplayer-portable-1.0.1-windows-amd64.exe")) {
+		t.Error("portable-named exe must be portable")
+	}
+	if !portableModeFor(filepath.Join(t.TempDir(), "ZeroPlayer-PORTABLE.exe")) {
+		t.Error("portable check must be case-insensitive")
+	}
+	// A plain exe with no marker is not portable.
+	dir := t.TempDir()
+	if portableModeFor(filepath.Join(dir, "ZeroPlayer.exe")) {
+		t.Error("plain exe with no portable.txt must not be portable")
+	}
+	// A portable.txt marker next to a plain exe makes it portable.
+	if err := os.WriteFile(filepath.Join(dir, "portable.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !portableModeFor(filepath.Join(dir, "ZeroPlayer.exe")) {
+		t.Error("portable.txt next to the exe must make it portable")
+	}
+}
+
 // TestConfigDirOverride: tests keep the OS dirs out of the way.
 func TestConfigDirOverride(t *testing.T) {
 	old := configOverride
