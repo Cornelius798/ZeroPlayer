@@ -13,7 +13,27 @@ var (
 	videoCacheLabels = []string{"1 GB", "2 GB", "5 GB", "10 GB"}
 )
 
+// cacheMaxAgeOptions lists the ages after which a cached video not
+// watched is deleted at startup; 0 disables it. cacheMaxAgeLabels is
+// the same list for the settings page.
+var (
+	cacheMaxAgeOptions = []int{0, 7, 30, 90}
+	cacheMaxAgeLabels  = []string{"不清理", "7 天", "30 天", "90 天"}
+)
+
 const defaultVideoCache = 1
+const defaultCacheMaxAge = 2 // 30 days, cacheMaxAgeOptions[2]
+
+// cacheMaxAgeIndex is the settings-page index for a number of days, or
+// the 30-day one when the days are not one of the choices.
+func cacheMaxAgeIndex(days int) int {
+	for i, d := range cacheMaxAgeOptions {
+		if d == days {
+			return i
+		}
+	}
+	return defaultCacheMaxAge
+}
 
 // settings are the user's choices, kept across launches.
 type settings struct {
@@ -32,24 +52,25 @@ type settings struct {
 	// endpoint for emergency signature fallback when built-in signing lags.
 	SignerURL   string `json:"signerUrl,omitempty"`
 	SignerToken string `json:"signerToken,omitempty"`
+	// CacheDir is the cache base the user chose: an absolute path, any
+	// drive or folder; "" for the default (next to the exe when portable,
+	// the OS user cache dir otherwise). It takes effect on restart.
+	CacheDir string `json:"cacheDir,omitempty"`
+	// CacheMaxAgeDays is how long a cached video stays once it was last
+	// watched: older ones are deleted at startup. 0 disables it.
+	CacheMaxAgeDays int `json:"cacheMaxAgeDays"`
+	// HEVCInstallerPrompted is whether the App Installer was already
+	// opened once for the HEVC Video Extension: it only ever pops once.
+	HEVCInstallerPrompted bool `json:"hevcInstallerPrompted,omitempty"`
 }
 
-func defaultSettings() settings { return settings{AutoNext: true, VideoCache: defaultVideoCache} }
+func defaultSettings() settings {
+	return settings{AutoNext: true, VideoCache: defaultVideoCache, CacheMaxAgeDays: cacheMaxAgeOptions[defaultCacheMaxAge]}
+}
 
 // configOverride, when set, is where settings and history are kept
 // instead: for tests.
 var configOverride string
-
-func configDir() string {
-	if configOverride != "" {
-		return configOverride
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	return filepath.Join(dir, "smovie")
-}
 
 func loadSettings() settings {
 	s := defaultSettings()
@@ -61,6 +82,11 @@ func loadSettings() settings {
 	}
 	if s.Quality < 0 {
 		s.Quality = 0
+	}
+	// A cache folder must be absolute; a relative one is ignored.
+	s.CacheDir = validCacheDir(s.CacheDir)
+	if s.CacheMaxAgeDays < 0 || s.CacheMaxAgeDays > 365 {
+		s.CacheMaxAgeDays = cacheMaxAgeOptions[defaultCacheMaxAge]
 	}
 	return s
 }
@@ -84,13 +110,16 @@ func saveSettings(s settings) {
 // as switches change them in place.
 func (a *app) syncSettings() {
 	cur := settings{
-		AutoNext:        a.autoNext,
-		VideoCache:      a.videoCache,
-		Quality:         a.quality,
-		HoldLock:        a.holdLock,
-		PanelFullScreen: a.panelFull,
-		SignerURL:       a.saved.SignerURL,
-		SignerToken:     a.saved.SignerToken,
+		AutoNext:              a.autoNext,
+		VideoCache:            a.videoCache,
+		Quality:               a.quality,
+		HoldLock:              a.holdLock,
+		PanelFullScreen:       a.panelFull,
+		SignerURL:             a.saved.SignerURL,
+		SignerToken:           a.saved.SignerToken,
+		CacheDir:              validCacheDir(a.cacheDir),
+		CacheMaxAgeDays:       cacheMaxAgeOptions[a.cacheMaxAge],
+		HEVCInstallerPrompted: a.hevcPrompted,
 	}
 	if cur == a.saved {
 		return
@@ -99,6 +128,8 @@ func (a *app) syncSettings() {
 		a.server.setPrefs(cur.HoldLock, cur.AutoNext)
 		a.tellPlayer("smovie.holdLock", cur.HoldLock)
 		a.tellPlayer("smovie.autoNext", cur.AutoNext)
+		a.tellPip("smovie.holdLock", cur.HoldLock)
+		a.tellPip("smovie.autoNext", cur.AutoNext)
 	}
 	if cur.PanelFullScreen != a.saved.PanelFullScreen {
 		a.server.hostFS.Store(a.hostFullScreen())
@@ -106,6 +137,10 @@ func (a *app) syncSettings() {
 	}
 	if cur.VideoCache != a.saved.VideoCache {
 		a.lib.setLimit(videoCacheSizes[cur.VideoCache])
+	}
+	if cur.CacheMaxAgeDays != a.saved.CacheMaxAgeDays {
+		a.lib.setMaxAgeDays(cur.CacheMaxAgeDays)
+		go a.lib.prune()
 	}
 	a.saved = cur
 	saveSettings(cur)

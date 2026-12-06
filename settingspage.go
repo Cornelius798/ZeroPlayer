@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"smovie/internal/hongguo"
@@ -24,6 +25,16 @@ func (a *app) settingsPage(c *ui.Context) {
 			settingRow(c, "长按锁定倍速", "按住 → 或空格 3 秒后保持 2x 倍速，按任意键退出", func() {
 				ui.Switch(c.Key("hold-lock"), &a.holdLock).Label("长按锁定倍速")
 			})
+			// HEVC Video Extension: without it the sound plays but the
+			// picture is black. It installs itself on first launch.
+			if runtime.GOOS == "windows" {
+				settingRow(c, "HEVC 视频扩展", a.hevcStatus, func() {
+					if ui.Button(c.Key("hevc-recheck"), "重新检查").Clicked() {
+						a.hevcStatus = "正在检查…"
+						go a.ensureHEVC()
+					}
+				})
+			}
 		})
 
 		if runtime.GOOS == "darwin" {
@@ -38,6 +49,10 @@ func (a *app) settingsPage(c *ui.Context) {
 			settingRow(c, "视频缓存上限", "超出后自动清理最久未看的剧集，正在播放的不受影响", func() {
 				ui.Segmented(c.Key("cache-limit"), &a.videoCache, videoCacheLabels...).Label("视频缓存上限")
 			})
+			settingRow(c, "缓存过期", "超过天数未看的缓存视频在启动时自动删除", func() {
+				ui.Segmented(c.Key("cache-max-age"), &a.cacheMaxAge, cacheMaxAgeLabels...).Label("缓存过期")
+			})
+			a.cacheDirRows(c)
 			settingRow(c, "视频缓存", a.usageText(a.usage.videos), func() {
 				if ui.Button(c.Key("clear-videos"), "清除").Clicked() {
 					lib := a.lib
@@ -152,6 +167,49 @@ func (a *app) protocolRows(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// cacheDirRows is the cache-folder picker: any folder on any drive, typed
+// or picked, saved as an absolute path. It takes effect on restart: the
+// library is made once at startup.
+func (a *app) cacheDirRows(c *ui.Context) {
+	effective := a.cacheDir
+	if effective == "" {
+		effective = defaultCacheDir()
+	}
+	ui.Column(c.Key("row-cache-dir")).Gap(10).Padding(14, 18).Children(func() {
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Text(c, "缓存文件夹").FontSize(15).FontWeight(600)
+			ui.Text(c, "当前："+effective+" · 修改后重启生效；留空用默认位置").FontSize(12).TextColor(colorFaint)
+		})
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c.Key("cache-dir"), &a.cacheDir).Placeholder(defaultCacheDir()).
+				Grow(1).OnSubmit(func() { a.syncSettings(); c.Toast("已设置缓存文件夹，重启后生效") })
+			if ui.Button(c.Key("cache-dir-pick"), "选择文件夹").Clicked() {
+				a.pickCacheDir(c)
+			}
+			if ui.Button(c.Key("cache-dir-reset"), "恢复默认").Clicked() {
+				a.cacheDir = ""
+				a.syncSettings()
+				c.Toast("已恢复默认缓存文件夹，重启后生效")
+			}
+		})
+	})
+}
+
+// pickCacheDir opens the folder picker: any folder anywhere on the
+// machine, any drive letter. A typed or pasted absolute path works too.
+func (a *app) pickCacheDir(c *ui.Context) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title: "选择缓存文件夹", Directory: true, CreateDirectories: true,
+		DefaultPath: a.cacheDir,
+	})
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	a.cacheDir = paths[0]
+	a.syncSettings()
+	c.Toast("已设置缓存文件夹，重启后生效")
 }
 
 func (a *app) refreshProtocolAsync(c *ui.Context) {

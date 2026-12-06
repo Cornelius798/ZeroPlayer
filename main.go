@@ -78,7 +78,13 @@ type app struct {
 	saved      settings // as last saved
 	videoCache int      // index of videoCacheSizes
 	quality    int      // the highest resolution to play; 0 for any
-	usage      usage
+	// cacheDir is the cache base the user chose ("" for the default);
+	// cacheMaxAge the settings-page index into cacheMaxAgeOptions.
+	cacheDir     string
+	cacheMaxAge  int
+	hevcPrompted bool // the App Installer already popped once for HEVC
+	hevcStatus   string
+	usage        usage
 
 	// What plays.
 	series    *hongguo.Series
@@ -117,6 +123,10 @@ type app struct {
 	windowedBefore bool
 	// fullPanel shows the episode's panel beside the player in full screen.
 	fullPanel bool
+	// pipWin and pipPlayer are the picture-in-picture window and its
+	// player, when open; nil otherwise.
+	pipWin    *mygo.Window
+	pipPlayer *mygo.WebView
 	// panelFull is the setting: on macOS, the app fills the screen with
 	// the player, as hostFullScreen says.
 	panelFull bool
@@ -154,6 +164,8 @@ type app struct {
 
 func newApp() *app {
 	st := loadSettings()
+	// The cache base comes from settings, before the library is made.
+	setCacheDirOverride(st.CacheDir)
 	a := &app{
 		page:           "home",
 		backTo:         "home",
@@ -180,12 +192,23 @@ func newApp() *app {
 		protocolStatus: hongguo.CurrentProtocolStatus(),
 		saved:          st,
 		videoCache:     st.VideoCache,
+		cacheDir:       st.CacheDir,
+		cacheMaxAge:    cacheMaxAgeIndex(st.CacheMaxAgeDays),
+		hevcPrompted:   st.HEVCInstallerPrompted,
+		hevcStatus:     "正在检查…",
 		quality:        st.Quality,
 		current:        -1,
 		heroAt:         time.Now(),
 	}
+	// The saved cap and age apply at once: newLibrary only knows the
+	// defaults, and the startup prune must use the user's own numbers.
 	a.lib.limit.Store(videoCacheSizes[st.VideoCache])
-	go a.lib.prune()
+	a.lib.maxAgeDays.Store(int64(st.CacheMaxAgeDays))
+	go func() {
+		if removed, freed := a.lib.prune(); removed > 0 {
+			log.Printf("cache cleanup at startup: removed %d files, freed %s", removed, formatBytes(freed))
+		}
+	}()
 	return a
 }
 
@@ -472,6 +495,7 @@ func (a *app) playAt(index int, start float64) {
 	a.lib.setPlaying(key)
 	a.server.setCurrent(info)
 	a.tellPlayer("smovie.load", info)
+	a.tellPip("smovie.load", info)
 	a.playSeq++
 	seq := a.playSeq
 	go func() {
@@ -491,7 +515,9 @@ func (a *app) playAt(index int, start float64) {
 				<-n.done
 				a.win.Update(func() {
 					if seq == a.playSeq && n.err == nil && a.detail != nil {
-						a.tellPlayer("smovie.preroll", a.episode(next, a.resumeAt(next)))
+						info := a.episode(next, a.resumeAt(next))
+						a.tellPlayer("smovie.preroll", info)
+						a.tellPip("smovie.preroll", info)
 					}
 				})
 			}()
@@ -510,7 +536,7 @@ func (a *app) resumeAt(index int) float64 {
 // episode tells the player about the episode index, to play from start.
 func (a *app) episode(index int, start float64) episodeInfo {
 	vid := a.detail.VIDs[index]
-	return episodeInfo{VID: vid, Key: a.mediaKey(vid), SeriesID: a.detail.ID, Ep: index + 1, Total: len(a.detail.VIDs), Title: a.detail.Title, Poster: a.detail.Cover, Start: start, HoldLock: a.holdLock, AutoNext: a.autoNext}
+	return episodeInfo{VID: vid, Key: a.mediaKey(vid), SeriesID: a.detail.ID, Ep: index + 1, Total: len(a.detail.VIDs), Title: a.detail.Title, Poster: a.detail.Cover, Start: start, HoldLock: a.holdLock, AutoNext: a.autoNext, HasNextSeason: a.hasNextSeason()}
 }
 
 // tellPlayer calls a function of the player page with a JSON argument.
@@ -531,7 +557,21 @@ func (a *app) step(vid string, delta int, ended bool) {
 		if !a.isCurrent(vid) || (ended && !a.autoNext) {
 			return
 		}
-		a.play(a.current + delta)
+		next := a.current + delta
+		if next < 0 || next >= len(a.detail.VIDs) {
+			// Past the end of the season: go on to the next season's
+			// first episode, when there is one. The ended event only
+			// arrives when auto-play is on (the page gates it); the
+			// next button goes on either way. The last season's last
+			// episode stops, as before.
+			if delta > 0 {
+				if s, ok := a.nextSeason(); ok {
+					a.openAt(s, 0)
+				}
+			}
+			return
+		}
+		a.play(next)
 	})
 }
 
@@ -705,7 +745,17 @@ func main() {
 	if a.signerURL != "" {
 		_ = hongguo.SetSignerConfig(a.signerURL, a.signerToken)
 	}
-	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality})
+	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, pip: func(pos float64) {
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() { a.openPip(pos) })
+	}, pipClose: func(pos float64) {
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() { a.closePipAndResume(pos) })
+	}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -760,6 +810,10 @@ func main() {
 		a.watchUpdates()
 		a.checkForUpdateOnLaunch()
 		a.checkForProtocolUpdateOnLaunch()
+		// HEVC Video Extension: without it the picture is black while
+		// the sound plays. It installs in the background; startup never
+		// waits for it.
+		go a.ensureHEVC()
 		if onReady != nil {
 			onReady(a)
 		}

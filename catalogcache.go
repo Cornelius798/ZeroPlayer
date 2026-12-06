@@ -14,14 +14,10 @@ import (
 const catalogTTL = 30 * time.Minute
 
 func catalogPath(key string) string {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
 	if configOverride != "" {
-		base = configOverride // tests
+		return filepath.Join(configOverride, "smovie", "catalog", key+".json") // tests
 	}
-	return filepath.Join(base, "smovie", "catalog", key+".json")
+	return filepath.Join(cacheBaseDir(), "catalog", key+".json")
 }
 
 // saveCatalog keeps the first page of a category, to show at the next

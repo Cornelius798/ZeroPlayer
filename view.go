@@ -29,11 +29,23 @@ func (a *app) windowControls() windowControls {
 		return *a.winCtl
 	}
 	return windowControls{
-		isMaximized:    func() bool { return a.win != nil && a.win.IsMaximized() },
-		isFullScreen:   func() bool { return a.win != nil && a.win.IsFullScreen() },
-		minimize:       func() { if a.win != nil { a.win.Minimize() } },
-		toggleMaximize: func() { if a.win != nil { a.win.ToggleMaximize() } },
-		close:          func() { if a.win != nil { a.win.Close() } },
+		isMaximized:  func() bool { return a.win != nil && a.win.IsMaximized() },
+		isFullScreen: func() bool { return a.win != nil && a.win.IsFullScreen() },
+		minimize: func() {
+			if a.win != nil {
+				a.win.Minimize()
+			}
+		},
+		toggleMaximize: func() {
+			if a.win != nil {
+				a.win.ToggleMaximize()
+			}
+		},
+		close: func() {
+			if a.win != nil {
+				a.win.Close()
+			}
+		},
 	}
 }
 
@@ -153,13 +165,18 @@ func (a *app) navBar(c *ui.Context, scrolled float32) {
 				a.go_(a.backTo)
 			}
 		}
-		logo := ui.Row(c.Key("logo")).AlignItems(ui.Center).Gap(2).Cursor(ui.CursorPointer)
+		logo := ui.Row(c.Key("logo")).AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer)
 		if logo.Clicked() {
 			a.go_("home")
 		}
 		logo.Children(func() {
-			ui.Text(c, "红果").FontSize(24).FontWeight(900).TextColor(colorRed).LetterSpacing(1)
-			ui.Text(c, "短剧").FontSize(24).FontWeight(300).TextColor(colorWhite)
+			// The ZeroPlayer brand mark; text when it cannot be decoded.
+			if img := logoImage(); img != nil {
+				ui.Image(c, img).Width(28).Height(28).Radius(7).Fit(ui.Cover)
+				ui.Text(c, "ZeroPlayer").FontSize(20).FontWeight(800).TextColor(colorWhite).LetterSpacing(0.5)
+			} else {
+				ui.Text(c, "ZeroPlayer").FontSize(24).FontWeight(900).TextColor(colorWhite).LetterSpacing(1)
+			}
 		})
 		ui.Row(c).Gap(18).Margin(0, 0, 0, 14).Children(func() {
 			a.navTab(c, "home", "首页")

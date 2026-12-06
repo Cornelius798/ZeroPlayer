@@ -37,6 +37,9 @@ type episodeInfo struct {
 	HoldLock bool `json:"holdLock,omitempty"`
 	// AutoNext is the setting: an episode that ends goes on to the next.
 	AutoNext bool `json:"autoNext,omitempty"`
+	// HasNextSeason is whether another season follows this one: the
+	// next button and the end of the last episode then go on to it.
+	HasNextSeason bool `json:"hasNextSeason,omitempty"`
 }
 
 // playerEvents is what the player page tells the app.
@@ -52,6 +55,11 @@ type playerEvents struct {
 	// quality chooses the resolution to play, px the shorter side, while
 	// vid plays at pos.
 	quality func(vid string, px int, pos float64)
+	// pip opens the picture-in-picture window, from pos seconds.
+	pip func(pos float64)
+	// pipClose closes the picture-in-picture window and hands the
+	// episode back to the main player, from pos seconds.
+	pipClose func(pos float64)
 }
 
 // mediaServer serves the player page and the decrypted episodes to the
@@ -197,6 +205,20 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		pos, err2 := strconv.ParseFloat(q.Get("t"), 64)
 		if vid := q.Get("v"); vidPattern.MatchString(vid) && err1 == nil && px >= 0 && px < 100000 && err2 == nil && pos >= 0 {
 			s.events.quality(vid, px, pos)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /pip", func(w http.ResponseWriter, r *http.Request) {
+		pos, err := strconv.ParseFloat(r.URL.Query().Get("t"), 64)
+		if err == nil && pos >= 0 {
+			s.events.pip(pos)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /pip-close", func(w http.ResponseWriter, r *http.Request) {
+		pos, err := strconv.ParseFloat(r.URL.Query().Get("t"), 64)
+		if err == nil && pos >= 0 {
+			s.events.pipClose(pos)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -516,6 +538,15 @@ svg{display:block}
 .fs-exit,body.full .fs-enter{display:none} body.full .fs-exit{display:block}
 .pl-pause,body.playing .pl-play{display:none} body.playing .pl-pause{display:block}
 .vo-off,body.muted .vo-on{display:none} body.muted .vo-off{display:block}
+/* --- picture in picture: the small floating window has only play and close --- */
+#pipbar{display:none}
+body.pip #pipbar{display:flex;position:fixed;left:50%;bottom:12px;transform:translateX(-50%);align-items:center;gap:4px;
+  padding:4px 8px;border-radius:20px;background:rgba(36,36,38,.62);
+  -webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);
+  box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12);
+  opacity:0;transition:opacity .25s;pointer-events:none}
+body.pip.active #pipbar{opacity:1;pointer-events:auto}
+body.pip #bar,body.pip .side,body.pip #ftitle,body.pip #dm,body.pip #hold{display:none}
 /* --- the episode's title over the top left in full screen, with the
    controls; a click opens its panel beside the player --- */
 #ftitle{position:fixed;left:16px;top:16px;max-width:calc(50% - 110px);display:none;padding:9px 16px;border-radius:12px;
@@ -559,8 +590,14 @@ body.full.active #ftitle{opacity:1;pointer-events:auto}
     <button class="cb" id="dmb" title="弹幕 (D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dm-on"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M6.5 9.5h6M9 13.5h8.5M6.5 13.5h.01M15.5 9.5h2"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dm-off"><rect x="2.5" y="4.5" width="19" height="15" rx="3" opacity=".55"/><path d="M6.5 9.5h6M9 13.5h8.5" opacity=".55"/><path d="m4 3 16 18"/></svg></button>
     <div class="wrap"><button class="cb" id="q" title="清晰度">清晰度</button><div class="menu" id="qmenu"></div></div>
     <div class="wrap"><button class="cb" id="spd" title="倍速 ([ / ])">1x</button><div class="menu" id="spdmenu"></div></div>
+    <button class="cb" id="pip" title="画中画 (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="13" rx="2"/><rect x="12.5" y="11.5" width="6" height="4.5" rx="1" fill="currentColor" stroke="none"/></svg></button>
     <button class="cb" id="fs" title="全屏 (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fs-enter"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fs-exit"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></svg></button>
   </div>
+</div>
+<!-- picture in picture: only play/pause and close, like every other player -->
+<div id="pipbar">
+  <button class="cb big" id="pipplay" title="播放/暂停"><svg viewBox="0 0 24 24" fill="currentColor" class="pl-play"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l12-7.2a1 1 0 0 0 0-1.72l-12-7.2A1 1 0 0 0 7 4.8z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pl-pause"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg></button>
+  <button class="cb" id="pipclose" title="关闭画中画，回到主播放器"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 <div id="hold">2x 快进中 <i>▶▶</i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
 <script>
@@ -572,6 +609,8 @@ const onV = (type, fn) => { for (const el of [$('v'), $('v2')]) el.addEventListe
 const MUTED = {{MUTED}}, CUSTOM = {{CUSTOM}};
 let HOST_FS = {{HOST_FS}}; // the app puts the player in full screen, with its panel
 let cur = null, token = 0, sent = false;
+let pipMode = false; // the main player is parked while the PiP window plays
+let pipKey = () => {}; // the picture-in-picture button, once the controls exist
 let quals = [], switching = null; // the episode's resolutions; the quality being switched to
 let lastReport = 0;
 // report tells the app where the episode is, for the history.
@@ -591,7 +630,7 @@ const store = {
 
 // --- episodes ---
 const hasPrev = () => cur && cur.ep > 1;
-const hasNext = () => cur && (!cur.total || cur.ep < cur.total);
+const hasNext = () => cur && (!cur.total || cur.ep < cur.total || cur.hasNextSeason);
 let refreshNav = function () {
   $('ftitle').textContent = cur ? (cur.title ? cur.title + '  ' : '') + '第 ' + cur.ep + ' 集' : '';
   $('prev').hidden = !hasPrev(); $('next').hidden = !hasNext(); $('endnext').hidden = !hasNext();
@@ -619,7 +658,10 @@ function load(info) {
   if (lift) lift();
   if (retire) retire();
   queued = null;
-  if (spareFits(info)) { takeSpare(info); return; }
+  // Parked for picture in picture: take the plain path and stay paused
+  // (the seamless spare swap waits for a frame that never comes while
+  // paused, and would leave the controls frozen).
+  if (!pipMode && spareFits(info)) { takeSpare(info); return; }
   dropSpare();
   if (!cur || cur.vid !== info.vid) { quals = []; switching = null; dmLoad(info); }
   // Going on from the episode that ended: its last frame stays until this
@@ -719,7 +761,7 @@ function takeSpare(info, ending) {
   show('loading', false); show('error', false); show('ended', false);
   dmLoad(info); refreshNav(); setMetadata(info);
   v.dispatchEvent(new Event('loadedmetadata')); // it had that as the spare: its rate, size and controls
-  v.play().catch(() => {});
+  if (!pipMode) v.play().catch(() => {});
   let timer = 0;
   lift = () => {
     lift = null; clearTimeout(timer);
@@ -765,7 +807,7 @@ async function poll(my) {
   if (st.phase === 'ready' || st.stream) {
     show('loading', false);
     v.src = '/media/' + cur.key + '.mp4';
-    v.play().catch(() => {});
+    if (!pipMode) v.play().catch(() => {});
     return;
   }
   if (st.phase === 'error') { show('loading', false); $('emsg').textContent = st.error || '未知错误'; show('error', true); return; }
@@ -940,7 +982,13 @@ $('dmb').onclick = dmToggle;
 
 window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
   fullScreen: on => document.body.classList.toggle('full', !!on),
-  panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS };
+  panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS,
+  // Picture in picture: while the floating window plays, this player
+  // parks — paused, and it does not start the next episode on its own.
+  setPipMode: on => { pipMode = !!on; if (pipMode) { hold.paused = false; holdEnd(true); v.pause(); } },
+  // Closing the floating window hands the episode back here, from where
+  // it was in the small window.
+  resumeFromPip: t => { pipMode = false; if (v.getAttribute('src') && isFinite(v.duration) && v.duration > 0) v.currentTime = Math.max(0, Math.min(v.duration - 0.1, t)); v.play().catch(() => {}); } };
 
 // The title opens the panel, and keeps the controls while the pointer is on it.
 $('ftitle').onclick = () => post('/fullscreen?to=panel');
@@ -1040,6 +1088,7 @@ function key(k, shift) {
   else if (k === ']' || k === '=') speed(1);
   else if (k === '\\') { v.playbackRate = 1; store.set('speed', 1); toast('1x 倍速'); }
   else if (k === 'f' || k === 'F') toggleFS();
+  else if (k === 'p' || k === 'P') pipKey();
   else if (k === 'd' || k === 'D') dmToggle();
   else if (k === 'Escape' && HOST_FS) post('/fullscreen?to=off');
   else return false;
@@ -1237,6 +1286,11 @@ function setupControls() {
   bar.addEventListener('dblclick', e => e.stopPropagation());
   $('play').onclick = togglePlay;
   $('fs').onclick = toggleFS;
+  // Picture in picture: the app opens a floating window with this
+  // episode, from where it is now.
+  const openPip = () => { if (cur && v.getAttribute('src')) post('/pip?t=' + v.currentTime.toFixed(1)); };
+  $('pip').onclick = openPip;
+  pipKey = openPip;
   $('mute').onclick = () => { if (v.muted || v.volume === 0) { v.muted = false; if (!v.volume) v.volume = 0.5; } else v.muted = true; };
   const menu = $('spdmenu');
   for (const r of SPEEDS.slice().reverse()) {
@@ -1311,6 +1365,26 @@ async function openQMenu() {
 v.volume = store.get('volume', 1); v.muted = MUTED || store.get('muted', false);
 if (CUSTOM) setupControls();
 refreshNav();
-fetch('/current').then(r => r.json()).then(load).catch(() => {});
+// A picture-in-picture window starts from where the main player was,
+// which its URL carries. It shows only play/pause and close — the
+// standard small-window controls; everything else stays in the main
+// player. Closing it (its close button, or the window's own X) hands
+// the episode back to the main player, from where it was.
+const qp = new URLSearchParams(location.search);
+const isPip = qp.get('pip') === '1';
+const pipStart = parseFloat(qp.get('start') || '');
+const pipClose = () => post('/pip-close?t=' + v.currentTime.toFixed(1));
+if (isPip) {
+  document.body.classList.add('pip');
+  $('pipplay').onclick = togglePlay;
+  $('pipclose').onclick = pipClose;
+  // The window's own close button: report where it was, so the main
+  // player picks up from there.
+  window.addEventListener('pagehide', () => navigator.sendBeacon('/pip-close?t=' + v.currentTime.toFixed(1)));
+}
+fetch('/current').then(r => r.json()).then(info => {
+  if (isPip && isFinite(pipStart)) info.start = pipStart;
+  load(info);
+}).catch(() => {});
 </script>
 </body></html>`

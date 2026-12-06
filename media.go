@@ -22,7 +22,11 @@ type library struct {
 	mu    sync.Mutex
 	jobs  map[string]*job
 	limit atomic.Int64 // bytes of episodes kept on disk
-	keep  atomic.Value // string: the key of the episode playing, which stays
+	// maxAgeDays is how long an episode stays once it was last watched, in
+	// days; 0 disables the age expiry. A cached episode's mtime is its
+	// last use: ensure touches it when it is played again.
+	maxAgeDays atomic.Int64
+	keep       atomic.Value // string: the key of the episode playing, which stays
 	// quals are the resolutions each episode has, by vid, once resolved.
 	quals map[string][]int
 }
@@ -112,12 +116,9 @@ func (j *job) Finished() bool {
 var resolvePlay = hongguo.ResolvePlay
 
 func newLibrary() *library {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	l := &library{dir: filepath.Join(base, "smovie", "media"), jobs: map[string]*job{}, quals: map[string][]int{}}
+	l := &library{dir: filepath.Join(cacheBaseDir(), "media"), jobs: map[string]*job{}, quals: map[string][]int{}}
 	l.limit.Store(videoCacheSizes[defaultVideoCache])
+	l.maxAgeDays.Store(int64(cacheMaxAgeOptions[defaultCacheMaxAge]))
 	_ = os.MkdirAll(l.dir, 0o755)
 	// Episodes a quit cut off half way.
 	parts, _ := filepath.Glob(filepath.Join(l.dir, "*.part"))
@@ -237,6 +238,13 @@ func (l *library) setLimit(limit int64) {
 	go l.prune()
 }
 
+// setMaxAgeDays is how long an episode stays once it was last watched, in
+// days; 0 disables the age expiry. It prunes at once.
+func (l *library) setMaxAgeDays(days int) {
+	l.maxAgeDays.Store(int64(days))
+	go l.prune()
+}
+
 // setPlaying tells the episode playing, which pruning leaves.
 func (l *library) setPlaying(key string) { l.keep.Store(key) }
 
@@ -251,14 +259,23 @@ func (l *library) busy(key string) bool {
 	return j != nil && !j.Finished()
 }
 
-// prune removes the episodes used longest ago once they take more than
-// the limit, leaving those that play or are being prepared.
-func (l *library) prune() { l.pruneTo(l.limit.Load()) }
+// prune trims the cache to the cap and drops the episodes not watched
+// in maxAgeDays, returning how many files it removed and their bytes.
+// It never removes the episode playing or one being prepared.
+func (l *library) prune() (removed int, freed int64) {
+	r, f := l.pruneTo(l.limit.Load())
+	removed, freed = r, f
+	if d := l.maxAgeDays.Load(); d > 0 {
+		r, f := l.pruneAged(time.Duration(d) * 24 * time.Hour)
+		removed, freed = removed+r, freed+f
+	}
+	return removed, freed
+}
 
-func (l *library) pruneTo(limit int64) {
+func (l *library) pruneTo(limit int64) (removed int, freed int64) {
 	entries, err := os.ReadDir(l.dir)
 	if err != nil {
-		return
+		return 0, 0
 	}
 	type file struct {
 		path, key string
@@ -286,6 +303,8 @@ func (l *library) pruneTo(limit int64) {
 		}
 		if os.Remove(f.path) == nil {
 			total -= f.size
+			removed++
+			freed += f.size
 			l.mu.Lock()
 			if j := l.jobs[f.key]; j != nil && j.Finished() {
 				delete(l.jobs, f.key) // prepares it again when asked
@@ -293,6 +312,41 @@ func (l *library) pruneTo(limit int64) {
 			l.mu.Unlock()
 		}
 	}
+	return removed, freed
+}
+
+// pruneAged removes the episodes not watched in maxAge: their mtime is
+// their last use (ensure touches a cached file when it plays again).
+// It never removes the episode playing or one being prepared.
+func (l *library) pruneAged(maxAge time.Duration) (removed int, freed int64) {
+	cutoff := time.Now().Add(-maxAge)
+	entries, err := os.ReadDir(l.dir)
+	if err != nil {
+		return 0, 0
+	}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".mp4" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		key := strings.TrimSuffix(e.Name(), ".mp4")
+		if l.busy(key) {
+			continue
+		}
+		if os.Remove(filepath.Join(l.dir, e.Name())) == nil {
+			removed++
+			freed += info.Size()
+			l.mu.Lock()
+			if j := l.jobs[key]; j != nil && j.Finished() {
+				delete(l.jobs, key)
+			}
+			l.mu.Unlock()
+		}
+	}
+	return removed, freed
 }
 
 // clear removes the episodes on disk, but for those that play or are

@@ -144,6 +144,38 @@ func (a *app) cacheSeasons(album string, v []hongguo.Season) {
 	}()
 }
 
+// nextSeason is the season after the one playing, in its collection,
+// once the seasons are known. It is false when there is no next season,
+// or the seasons have not loaded yet: they start loading when the first
+// episode plays, so they are known long before the last one ends.
+func (a *app) nextSeason() (hongguo.Series, bool) {
+	if a.detail == nil {
+		return hongguo.Series{}, false
+	}
+	_, l := a.albumOf()
+	if l == nil || l.value == nil {
+		return hongguo.Series{}, false
+	}
+	seasons := playableSeasons(*l.value)
+	cur := -1
+	for i, s := range seasons {
+		if s.ID == a.detail.ID {
+			cur = i
+			break
+		}
+	}
+	if cur < 0 || cur+1 >= len(seasons) {
+		return hongguo.Series{}, false
+	}
+	return seasons[cur+1].Series, true
+}
+
+// hasNextSeason is whether another season follows the one playing.
+func (a *app) hasNextSeason() bool {
+	_, ok := a.nextSeason()
+	return ok
+}
+
 // albumOf is the collection the series that plays is a season of, with
 // its seasons once known; none while there is one season only.
 func (a *app) albumOf() (string, *loaded[[]hongguo.Season]) {

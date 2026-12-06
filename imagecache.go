@@ -79,12 +79,8 @@ type imageCache struct {
 }
 
 func newImageCache(invalidate func()) *imageCache {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
 	ic := &imageCache{
-		dir:        filepath.Join(base, "smovie", "images"),
+		dir:        filepath.Join(cacheBaseDir(), "images"),
 		invalidate: invalidate,
 		entries:    map[string]*imgEntry{},
 		wake:       make(chan struct{}, imgWorkers),
