@@ -3,12 +3,11 @@ name: Publish Protocol Profile
 # Validates, signs, and publishes internal/hongguo/profile_default.json to the
 # `protocol-latest` GitHub Release so installed clients can hot-update protocol
 # parameters without waiting for a full cross-platform binary release.
-# NOTE: push trigger is paused until the PROTOCOL_SIGNING_PRIVATE_KEY secret
-# is added to this repo (Settings > Secrets and variables > Actions). The
-# signing key pair is generated; the private key is kept outside the repo.
-# Re-enable the push trigger below once the secret exists, otherwise every
-# push that touches profile_default.json fails at the Sign step.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/hongguo/profile_default.json"
   workflow_dispatch:
     inputs:
       skip_live:
