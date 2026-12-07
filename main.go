@@ -164,13 +164,11 @@ type app struct {
 	updateProgress    float32
 	pendingToast      string
 
-	// Hot-updatable protocol policy status and optional remote signer inputs.
+	// Hot-updatable protocol policy status.
 	protocolStatus   hongguo.ProtocolStatus
 	protocolChecking bool
 	pendingProtocol  *protocolUpdate
 	protocolUpdating bool
-	signerURL        string
-	signerToken      string
 
 	// Trending search queries and live search page state.
 	hotSearch           *loaded[[]hongguo.HotQuery]
@@ -206,8 +204,6 @@ func newApp() *app {
 		autoNext:       st.AutoNext,
 		holdLock:       st.HoldLock,
 		panelFull:      st.PanelFullScreen,
-		signerURL:      st.SignerURL,
-		signerToken:    st.SignerToken,
 		protocolStatus: hongguo.CurrentProtocolStatus(),
 		saved:          st,
 		videoCache:     st.VideoCache,
@@ -785,9 +781,6 @@ func main() {
 		},
 	})
 	a = newApp()
-	if a.signerURL != "" {
-		_ = hongguo.SetSignerConfig(a.signerURL, a.signerToken)
-	}
 	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact})
 	if err != nil {
 		log.Fatal(err)

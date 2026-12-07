@@ -52,7 +52,7 @@ func TestPanelFullScreenSetting(t *testing.T) {
 	}
 }
 
-func TestProtocolAndSignerSettingsUI(t *testing.T) {
+func TestProtocolSettingsUI(t *testing.T) {
 	configOverride = t.TempDir()
 	a := newApp()
 	a.images = newImageCache(func() {})
@@ -64,7 +64,12 @@ func TestProtocolAndSignerSettingsUI(t *testing.T) {
 		a.syncSettings()
 	}, 1280, 1800)
 	tt.Frame()
-	if !tt.HasText("取源与协议") || !tt.HasText("取源协议策略") || !tt.HasText("远程签名服务（可选）") {
+	if !tt.HasText("取源与协议") || !tt.HasText("取源协议策略") {
 		t.Fatalf("protocol settings section missing from %v", tt.Texts())
+	}
+	// Remote signer UI was removed: no server to host one, and the
+	// fallback routes + protocol hot-update cover the emergency case.
+	if tt.HasText("远程签名服务") {
+		t.Fatalf("remote signer UI should be gone, got %v", tt.Texts())
 	}
 }

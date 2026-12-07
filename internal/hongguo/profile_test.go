@@ -323,9 +323,9 @@ func TestCheckProtocolUpdateAndStaleCacheGuard(t *testing.T) {
 		return raw, signTestProfile(t, priv, raw)
 	}
 
-	curRaw, _ := makeBundle("2026.12.02-2")
+	curRaw, _ := makeBundle("2026.12.07-1")
 	olderRaw, olderSig := makeBundle("2026.12.02-1")
-	newerRaw, newerSig := makeBundle("2026.12.03-1")
+	newerRaw, newerSig := makeBundle("2026.12.08-1")
 
 	activeRaw, activeSig := newerRaw, newerSig
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -352,22 +352,22 @@ func TestCheckProtocolUpdateAndStaleCacheGuard(t *testing.T) {
 		PublicKey:  pubB64,
 		HTTPClient: srv.Client(),
 	})
-	if st := CurrentProtocolStatus(); st.Version != "2026.12.02-2" || st.Source != "embedded" {
+	if st := CurrentProtocolStatus(); st.Version != "2026.12.07-1" || st.Source != "embedded" {
 		t.Fatalf("stale cache downgraded embedded baseline: %+v", st)
 	}
 
 	// Newer remote profile is detected without activating until Apply is called.
 	up, err := CheckProtocolUpdate(context.Background())
-	if err != nil || up == nil || up.Version != "2026.12.03-1" {
+	if err != nil || up == nil || up.Version != "2026.12.08-1" {
 		t.Fatalf("expected newer protocol update, got up=%+v err=%v", up, err)
 	}
-	if st := CurrentProtocolStatus(); st.Version != "2026.12.02-2" {
+	if st := CurrentProtocolStatus(); st.Version != "2026.12.07-1" {
 		t.Fatalf("CheckProtocolUpdate activated profile prematurely: %+v", st)
 	}
 
 	// Apply activates live immediately.
 	st, err := up.Apply()
-	if err != nil || st.Version != "2026.12.03-1" || st.Source != "remote" {
+	if err != nil || st.Version != "2026.12.08-1" || st.Source != "remote" {
 		t.Fatalf("Apply failed: st=%+v err=%v", st, err)
 	}
 

@@ -48,10 +48,6 @@ type settings struct {
 	// the screen with the player, with the episode's panel beside it.
 	// Windows and Linux always have it.
 	PanelFullScreen bool `json:"panelFullScreen,omitempty"`
-	// SignerURL and SignerToken configure an optional openhongguo-signer
-	// endpoint for emergency signature fallback when built-in signing lags.
-	SignerURL   string `json:"signerUrl,omitempty"`
-	SignerToken string `json:"signerToken,omitempty"`
 	// CacheDir is the cache base the user chose: an absolute path, any
 	// drive or folder; "" for the default (next to the exe when portable,
 	// the OS user cache dir otherwise). It takes effect on restart.
@@ -115,8 +111,6 @@ func (a *app) syncSettings() {
 		Quality:               a.quality,
 		HoldLock:              a.holdLock,
 		PanelFullScreen:       a.panelFull,
-		SignerURL:             a.saved.SignerURL,
-		SignerToken:           a.saved.SignerToken,
 		CacheDir:              validCacheDir(a.cacheDir),
 		CacheMaxAgeDays:       cacheMaxAgeOptions[a.cacheMaxAge],
 		HEVCInstallerPrompted: a.hevcPrompted,

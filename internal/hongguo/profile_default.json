@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "profile_version": "2026.12.02-2",
+  "profile_version": "2026.12.07-1",
   "min_app_version": "0.1.16",
   "max_app_version": "",
-  "issued_at": "2026-12-02T09:00:00Z",
+  "issued_at": "2026-12-07T11:30:00Z",
   "playback": {
     "route_order": ["v5_post", "v5_tab", "v5_full", "v5_player", "v5", "legacy"],
     "app_api_base": "https://api5-normal-sinfonlineb.fqnovel.com",
