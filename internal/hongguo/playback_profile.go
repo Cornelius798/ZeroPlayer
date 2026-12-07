@@ -11,7 +11,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/md5"
-	"crypto/rc4"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -171,20 +170,6 @@ func signedFullMobileRequest(ctx context.Context, payload []byte, dev *device, n
 	req.Header.Set("x-tt-store-region", firstNonEmpty(cookies["store-region"], "cn"))
 	req.Header.Set("x-tt-store-region-src", "did")
 	return req, nil
-}
-
-func fullMobileGorgon(query string, body []byte, ts uint32, nonce uint16) string {
-	flags := []byte{0, 0}
-	qh, bh := md5.Sum([]byte(query)), md5.Sum(body)
-	data := join(qh[:4], bh[:4], make([]byte, 4), unhex("00030a04"), be32(ts))
-	key := []byte{0x4a, flags[0], 0x16, byte(nonce >> 8), 0x47, 0x6c, flags[1], byte(nonce)}
-	stream, _ := rc4.NewCipher(key)
-	stream.XORKeyStream(data, data)
-	for i, v := range data {
-		next := data[(i+1)%len(data)]
-		data[i] = ^(bits.Reverse8(next^bits.RotateLeft8(v, 4)) ^ 20)
-	}
-	return hex.EncodeToString(join([]byte{0x84, 4, byte(nonce), byte(nonce >> 8), flags[0], flags[1]}, data))
 }
 
 func fullMobileJSON(req *http.Request) ([]byte, error) {

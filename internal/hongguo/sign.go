@@ -154,35 +154,6 @@ func signingChecksum(data []byte) uint32 {
 	return (v | 4) ^ 0x1000000
 }
 
-func xGorgon(query string, body []byte, ts uint32, random uint16) string {
-	qh, bh := md5.Sum([]byte(query)), signingBodyHash(body)
-	data := join(qh[:4], bh[:4], make([]byte, 4), le32(67503104), be32(ts))
-	key := []byte{0x4a, 0, 0x16, byte(random >> 8), 0x47, 0x6c, 0, byte(random)}
-	var s [256]byte
-	for i := range s {
-		s[i] = byte(i)
-	}
-	j := 0
-	for i := range s {
-		j = (j + int(s[i]) + int(key[i%len(key)])) & 255
-		s[i] = s[j]
-	}
-	j = 0
-	for at, v := range data {
-		i := at + 1
-		x := s[i]
-		j += int(x)
-		y := s[j&255]
-		s[i] = y
-		data[at] = v ^ s[(int(y)*2)&255]
-	}
-	for i, v := range data {
-		next := data[(i+1)%len(data)]
-		data[i] = ^(bits.Reverse8(next^bits.RotateLeft8(v, 4)) ^ 20)
-	}
-	return hex.EncodeToString(join([]byte{0x84, 4, byte(random), byte(random >> 8), 0, 0}, data))
-}
-
 func helios(ts, random uint32) string {
 	return heliosWithLicense(ts, random, "1588093228")
 }

@@ -62,18 +62,10 @@ func commentGorgon(rawQuery string, stamp int64, nonce []byte) string {
 	copy(seed, digest[:4])
 	copy(seed[12:], []byte{0, 1, 7, 4})
 	binary.BigEndian.PutUint32(seed[16:], uint32(stamp))
-	key := []byte{0x4A, 0x00, 0x16, head3, 0x47, 0x6C, 0x00, head2}
-
-	var box [256]byte
-	for i := range box {
-		box[i] = byte(i)
-	}
+	// Same assignment-not-swap KSA as the legacy Gorgon (gorgon.go);
+	// only the keystream and final pass below differ.
+	box := gorgonSchedule([8]byte{0x4A, 0x00, 0x16, head3, 0x47, 0x6C, 0x00, head2})
 	j := 0
-	for i := 0; i < 256; i++ {
-		j = (j + int(box[i]) + int(key[i&7])) & 0xFF
-		box[i] = box[j] // an assignment, not a swap
-	}
-	j = 0
 	for off := 0; off < 20; off++ {
 		i := (off + 1) & 0xFF
 		j = (j + int(box[i])) & 0xFF
