@@ -115,9 +115,6 @@ func signedAPIRequest(ctx context.Context, method, api string, params url.Values
 		if dev.Cookie != "" {
 			req.Header.Set("Cookie", dev.Cookie)
 		}
-		if err := applyRemoteSigner(ctx, req, payload); err != nil {
-			return nil, err
-		}
 		return req, nil
 	}
 	return nil, errors.New("无法生成播放请求签名")
@@ -331,52 +328,8 @@ func xmxor(data, key []byte) []byte {
 	return out
 }
 
-// SM3 (GB/T 32905), used by Medusa's query and envelope hashes.
-func sm3(data []byte) []byte {
-	size := uint64(len(data)) * 8
-	padded := append([]byte(nil), data...)
-	padded = append(padded, 0x80)
-	for len(padded)%64 != 56 {
-		padded = append(padded, 0)
-	}
-	padded = binary.BigEndian.AppendUint64(padded, size)
-	h := [8]uint32{0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600, 0xa96f30bc, 0x163138aa, 0xe38dee4d, 0xb0fb0e4e}
-	for at := 0; at < len(padded); at += 64 {
-		var w [68]uint32
-		for i := 0; i < 16; i++ {
-			w[i] = binary.BigEndian.Uint32(padded[at+i*4:])
-		}
-		for i := 16; i < 68; i++ {
-			x := w[i-16] ^ w[i-9] ^ bits.RotateLeft32(w[i-3], 15)
-			w[i] = x ^ bits.RotateLeft32(x, 15) ^ bits.RotateLeft32(x, 23) ^ bits.RotateLeft32(w[i-13], 7) ^ w[i-6]
-		}
-		a, b, c, d, e, f, g, hh := h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]
-		for i := 0; i < 64; i++ {
-			t := uint32(0x79cc4519)
-			ff, gg := a^b^c, e^f^g
-			if i >= 16 {
-				t = 0x7a879d8a
-				ff = (a & b) | (a & c) | (b & c)
-				gg = (e & f) | (^e & g)
-			}
-			ar := bits.RotateLeft32(a, 12)
-			s1 := bits.RotateLeft32(ar+e+bits.RotateLeft32(t, i), 7)
-			s2 := s1 ^ ar
-			tt1 := ff + d + s2 + (w[i] ^ w[i+4])
-			tt2 := gg + hh + s1 + w[i]
-			d, c, b, a = c, bits.RotateLeft32(b, 9), a, tt1
-			hh, g, f, e = g, bits.RotateLeft32(f, 19), e, tt2^bits.RotateLeft32(tt2, 9)^bits.RotateLeft32(tt2, 17)
-		}
-		for i, v := range [8]uint32{a, b, c, d, e, f, g, hh} {
-			h[i] ^= v
-		}
-	}
-	var out []byte
-	for _, v := range h {
-		out = binary.BigEndian.AppendUint32(out, v)
-	}
-	return out
-}
+// SM3 lives in sm3.go (GB/T 32905-2016, our own implementation of the
+// standard); sm3() keeps its signature here for the callers below.
 
 // Only branch 0 is emitted: signedRequest searches _rticket before signing.
 func hashF13(q, body []byte, ts uint32) []byte {

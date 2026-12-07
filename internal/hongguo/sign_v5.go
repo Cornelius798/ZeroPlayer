@@ -172,9 +172,6 @@ func signedMobileAPIRequest(ctx context.Context, method, api string, params url.
 			req.Header.Set("Content-Encoding", "gzip")
 			req.Header.Set("x-ss-stub", strings.ToUpper(hex.EncodeToString(bh[:])))
 		}
-		if err := applyRemoteSigner(ctx, req, body); err != nil {
-			return nil, err
-		}
 		return req, nil
 	}
 	return nil, errors.New("无法生成播放请求签名")

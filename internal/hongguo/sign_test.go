@@ -165,7 +165,6 @@ func isolatePlaybackSession(t *testing.T) {
 	t.Helper()
 	old := playbackDevice
 	oldProfile := currentProfile.Load()
-	oldSigner := CurrentSignerConfig()
 	oldClock := routeClock
 	protocolMu.Lock()
 	oldProtoInit := protocolInitDone
@@ -175,7 +174,6 @@ func isolatePlaybackSession(t *testing.T) {
 	protocolMu.Unlock()
 	routeClock = time.Now
 	resetRouteHealth()
-	_ = SetSignerConfig("", "")
 	base, err := compileProfile(embeddedProfileJSON, "", "embedded", time.Time{})
 	if err == nil {
 		// Legacy unit tests in sign_test.go / playback_profile_test.go /
@@ -207,12 +205,11 @@ func isolatePlaybackSession(t *testing.T) {
 		protocolInitDone = oldProtoInit
 		lastAutoRefreshAt = oldAutoRefresh
 		protocolMu.Unlock()
-		_ = SetSignerConfig(oldSigner.URL, oldSigner.Token)
 	})
 }
 
-// Exercise the real resolver, including empty-response device renewal. A signer
-// that exists but is omitted from either request must fail this regression test.
+// Exercise the real resolver, including empty-response device renewal.
+// Requests must carry the built-in signed headers on every attempt.
 func TestResolvePlaySignsRequestsAndRenewal(t *testing.T) {
 	isolatePlaybackSession(t)
 	oldClient, oldRetry := httpClient, deviceRetry

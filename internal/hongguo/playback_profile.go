@@ -170,9 +170,6 @@ func signedFullMobileRequest(ctx context.Context, payload []byte, dev *device, n
 	}
 	req.Header.Set("x-tt-store-region", firstNonEmpty(cookies["store-region"], "cn"))
 	req.Header.Set("x-tt-store-region-src", "did")
-	if err := applyRemoteSigner(ctx, req, body); err != nil {
-		return nil, err
-	}
 	return req, nil
 }
 
@@ -312,9 +309,6 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 		"x-ladon":            playbackLadon(ts, firstNonEmpty(q.Get("aid"), "8662"), random32()),
 	} {
 		req.Header.Set(k, v)
-	}
-	if err := applyRemoteSigner(ctx, req, payload); err != nil {
-		return nil, err
 	}
 	return req, nil
 }
