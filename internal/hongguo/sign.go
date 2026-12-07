@@ -128,32 +128,6 @@ func signingBodyHash(body []byte) [16]byte {
 	return md5.Sum(body)
 }
 
-func signingIV(v uint32, data []byte) uint32 {
-	for i, b := range data {
-		if i&1 == 0 {
-			v = (v >> 4) ^ v ^ (v << 6) ^ uint32(b)
-		} else {
-			v = ^((v >> 7) ^ v ^ (uint32(b) | (v << 12)))
-		}
-	}
-	return v
-}
-func signingBranch(q, body []byte, ts uint32) uint32 {
-	low := signingIV(signingIV(signingIV(0x20230928, q), body), le32(ts)) & 15
-	return low - ((low*171)>>9)*3
-}
-func signingChecksum(data []byte) uint32 {
-	v := uint32(0x20220420)
-	for i := 0; i < 12; i++ {
-		if i&1 == 0 {
-			v = uint32(data[i]) ^ (v << 7) ^ (v >> 3) ^ v
-		} else {
-			v = ^(uint32(data[i]) | (v << 11)) ^ (v >> 5) ^ v
-		}
-	}
-	return (v | 4) ^ 0x1000000
-}
-
 func helios(ts, random uint32) string {
 	return heliosWithLicense(ts, random, "1588093228")
 }
@@ -288,83 +262,6 @@ func xmxor(data, key []byte) []byte {
 // SM3 lives in sm3.go (GB/T 32905-2016, our own implementation of the
 // standard); sm3() keeps its signature here for the callers below.
 
-// Only branch 0 is emitted: signedRequest searches _rticket before signing.
-func hashF13(q, body []byte, ts uint32) []byte {
-	return hashF13Profile(q, body, ts, false)
-}
-
-func hashF13Profile(q, body []byte, ts uint32, v5 bool) []byte {
-	iv := signingIV(signingIV(signingIV(0x20230928, q), body), le32(ts))
-	if v5 && iv&15 == 5 {
-		// Variant 5 (MD5-style head + SDK tail, f13_v5.go). Variant 12
-		// keeps the existing SHA-style path below, byte-for-byte.
-		var qh [32]byte
-		var bh [16]byte
-		copy(qh[:], q)
-		copy(bh[:], body)
-		head := f13V5HeadMD5(qh, bh, ts)
-		return join(head[:], f13V5Tail(head))
-	}
-	index := ((iv & 15) * 171) >> 9
-	iv1 := []uint32{0xc4a78580, 0xb3c0fd39, 0xc58c5686, 0xc9aa3ba7, 0xf5a7adf2, 0x963c2ed1}[index]
-	if v5 {
-		iv1 = 0x9d4a97c2
-	}
-	count2 := iv1 + ts
-	var tt [64]uint32
-	for i, v := range f13Table {
-		tt[i] = bits.RotateLeft32(v, -int((count2+1)&31))
-	}
-	pad := make([]byte, 4)
-	for i, v := range []uint32{0xfa, 0x45, 0x61, 0xd7} {
-		pad[i] = byte((v | v<<8) >> ((count2 + 2) & 7))
-	}
-	data := join(q, body, le32(ts), pad, unhex("00000000000001a0"))
-	var di [128]uint32
-	for i := 0; i < 16; i++ {
-		di[i] = binary.BigEndian.Uint32(data[i*4:])
-	}
-	for i := 0; i < 112; i++ {
-		d1, d14 := di[i+1], di[i+14]
-		r1 := bits.RotateLeft32(d1, 14) ^ bits.RotateLeft32(d1, 25) ^ (d1 >> 3)
-		r2 := bits.RotateLeft32(d14, 13) ^ bits.RotateLeft32(d14, 15) ^ (d14 >> 10)
-		di[i+16] = di[i] + di[i+9] + r1 + r2
-	}
-	initial := [8]uint32{0x7aba4fc8, 0x67166507, 0x6403fa00, 0x340f512f, 984304912, 3005047866, 2874125293, 2152413264}
-	for i := range initial {
-		initial[i] = bits.RotateLeft32(initial[i], -int(count2&31))
-	}
-	chosen := [6][11]int{{101, 5, 7, 6, 3, 2, 1, 0, 5, 4, 3}, {96, 0, 6, 7, 5, 3, 2, 1, 5, 4, 4}, {96, 7, 6, 2, 1, 4, 0, 5, 4, 3, 5}, {99, 3, 6, 2, 4, 5, 1, 0, 0, 7, 6}, {96, 0, 5, 6, 7, 3, 1, 2, 5, 4, 4}, {100, 2, 0, 3, 5, 4, 6, 7, 2, 1, 5}}[index]
-	if v5 {
-		chosen = [11]int{96, 1, 3, 4, 0, 6, 5, 2, 0, 7, 7}
-	}
-	d := initial
-	for i := 0; i < chosen[0]; i++ {
-		base := iv1 + uint32(i)
-		n1 := ((d[chosen[3]] ^ d[chosen[4]]) & d[chosen[1]]) ^ d[chosen[3]]
-		n2 := bits.RotateLeft32(d[chosen[1]], 26) ^ bits.RotateLeft32(d[chosen[1]], 21) ^ bits.RotateLeft32(d[chosen[1]], 7)
-		n4 := di[base&127] + n1 + n2 + tt[base&63] + d[chosen[5]]
-		n5 := bits.RotateLeft32(d[chosen[2]], 30) ^ bits.RotateLeft32(d[chosen[2]], 19) ^ bits.RotateLeft32(d[chosen[2]], 10)
-		n6 := (d[chosen[2]] & d[chosen[6]]) | ((d[chosen[2]] | d[chosen[6]]) & d[chosen[7]])
-		old := d[chosen[9]]
-		d = [8]uint32{d[7], d[0], d[1], d[2], d[3], d[4], d[5], d[6]}
-		d[chosen[10]] = n5 + n6 + n4
-		d[chosen[8]] = old + n4
-	}
-	var out []byte
-	for i := range d {
-		out = append(out, be32(d[i]+initial[i])...)
-	}
-	for i := 0; i < 16; i++ {
-		out[i] ^= out[i+16]
-	}
-	check := signingChecksum(out[:16])
-	if v5 {
-		check |= 0x20
-	}
-	return join(out[:16], le32(check))
-}
-
 type aesV3 struct {
 	box           []byte
 	permutation   [4]int
@@ -497,7 +394,5 @@ func (a *aesV3) encrypt(source, iv []byte) []byte {
 	}
 	return append([]byte{key[len(key)-1]}, out...)
 }
-
-var f13Table = [...]uint32{0xebb64faf, 0x7aadcc2, 0xcf3187bf, 0xe01138ff, 0x6d0bfcff, 0x5a30a3be, 0xb41ad638, 0x34180eb8, 0xf233eb6f, 0xb1a584cc, 0xccc30dc7, 0x47d1db51, 0xd55653de, 0x70a84fa1, 0x57473c12, 0xf76f0288, 0x2c077f0a, 0xda0dcad0, 0xfbb86f6c, 0xfdc4cf00, 0x688a020d, 0xe676c6a6, 0x8cd6338b, 0x1a3c8d0e, 0xcce8b06b, 0x6ad0ed0b, 0xa0522717, 0xdc71ac83, 0x2285db71, 0xd5b4dda6, 0x736f8650, 0x6560306c, 0x617ce2a6, 0xe423417e, 0xa40e143, 0x544e4032, 0x88dffb2a, 0x716c1ae0, 0x4c467a88, 0x5b23bb3, 0xe1d0b866, 0xbaa3dcb8, 0xae3374d3, 0xc3381a50, 0x1702f75b, 0xfe6da368, 0xf0b4cf48, 0x4e0ffbb8, 0x72aad10d, 0x26c53a3d, 0xf2bce0f6, 0xb4557581, 0x4a257fdd, 0x8c3182a2, 0xab0b3b86, 0x3d5dfb14, 0x4f103634, 0xd37b52d7, 0x444eff16, 0xeb0a33d1, 0x6ca86f6e, 0x284ba7, 0x8387cfa, 0x5fb37586}
 
 var medusaSbox, _ = base64.StdEncoding.DecodeString("+n0Ia5xZs0sEXznQOEqRmQBnpiCf9U2Ccybu3xhmgzOAAxn72f6uqqmwUsYL83klTni0NqxdGieeiNu9PGPsSRXBMB/cuFbUbM3KCUPINaPvHvSW0vwOcnuUhNHqRVpiAj/TEoE0K91+5ijypUYTATsh9mE3KSoN7Yyvv51cuyR2D3XkU4nhmI2xmmVwT1RMWKtub4sjxAcRDLrPoKSO2AU9FLLadMPX577Wf95IFj6FkKFVt3dCIsmGUC4X+WQxLJvxbRxEaOPpqJOXyzJX6+Vxaq3AzMfF/WAdoi1Hp+JRaV56zgpBtpWP97mH4DoGEIq1+FvV8LyS/3wvwugbQOwb2r26mJEMsiuDQTRn+wrYdrVGBVlhI3WQhyrjUBVMrLF5667llUcEaPCGPVGLD8qO5LlO8hKCvA7V9+8oJc9bXelqVQLhM76T5/WtnT45JKji+hdX0HoNCDDWuKON/QeaxB5uImSX0h2wv0VmP2zd2yeApxHcpsVS+MC2yFwAc2B7oBkTqsk1SEvTpM2fmfMQREBUfin0Bh+iq6EvPPavhWI2IX9e3yAas7Tm/3KEj2UmlFp36kN4x0rMLBRrxuh0U/zUHM4xcAMYjJY4MonxOl/X+alpt2M3WMI7w3HLnpIBigtNiJu7T21v4P6lSd5WFgntnMEt7oF92XzRLkJbTcGmXepE/UVOG6E/0YnhfS+q26utWcuxzpooyeD2cDlK1/8w9d28VzsRjbLuALbmGlp8+d7EzS6Au7lMpZ+ECMZvQmzwJ+eLOpxR+2chdUExp8ogQyq3v9l68rX4jCwjg0+PYKAEEzcU4wHFY2ZcdIHfWL1okD3SszT0GZMyKdZJrg1L2AeerB4tC0C4crp2EHGo5FYdSP7lwkeR2ocmnR+Ia8CYviUJlzOjhRZef9xuVOn3qcjow3fQgivsAmKKkg4+sA8F8/GWeDiGNhg8JM8KtFPMYWWkx5TVFX5t73kiNRJqjlIGVXtGZFCV4gzt0xcDopuZ6xz8r9Rzafpf9ywev8jh8592gHFIqpStZPuJxmDDMrNN0uBE3V+oscdoIzTJbRJ/t+sVvqnReJOgDJKk10fjisJwqyZBmnmn2BSFj8BvVtCMEbkuPOKdzw7eA11GPs04Qw8zWtkaZWwiO/wwpojqN6K0jY5RnNZA7vn4hPSul+nKCkVnVwQvg1zVxcSCtqORmB9KrJaBbssbCQivGJVJfVTt+hYxOtq4ZvWl8f4QAQZ0zGPffCgl9s6yT4vlvIdpu4YhBwA25wtQWZsc6GJYGWHyvSdeuh3mmUI9DSq13Fsp8C1MU3tqc04/df9LoTUXVXI5INOw/e8C7Hd+5CvbkMEFnnrUUmskEw==")
