@@ -177,10 +177,10 @@ func (a *app) navBar(c *ui.Context, scrolled float32) {
 			a.go_("home")
 		}
 		logo.Children(func() {
-			// The ZeroPlayer brand mark; text when it cannot be decoded.
+			// Logo only in the nav bar, no "ZeroPlayer" text; text only
+			// as fallback when the image cannot be decoded.
 			if img := logoImage(); img != nil {
 				ui.Image(c, img).Width(28).Height(28).Radius(7).Fit(ui.Cover)
-				ui.Text(c, "ZeroPlayer").FontSize(20).FontWeight(800).TextColor(colorWhite).LetterSpacing(0.5)
 			} else {
 				ui.Text(c, "ZeroPlayer").FontSize(24).FontWeight(900).TextColor(colorWhite).LetterSpacing(1)
 			}
