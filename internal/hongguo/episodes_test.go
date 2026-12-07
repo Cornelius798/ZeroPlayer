@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/beilunyang/openhongguo/sdk"
 )
 
 func htmlResponse(body string) *http.Response {
@@ -19,49 +17,34 @@ func htmlResponse(body string) *http.Response {
 	}
 }
 
-func mockOpenhongguoRegister(req *sdk.Request) (*sdk.Response, bool) {
-	if !strings.Contains(req.URL, "/service/2/device_register/") {
-		return nil, false
-	}
-	return &sdk.Response{
-		StatusCode: 200,
-		Body:       []byte(`{"device_id_str":"9876543210123456789","install_id_str":"8765432109876543210"}`),
-		Cookies:    map[string]string{"ttreq": "1$mock", "install_id": "8765432109876543210"},
-	}, true
-}
-
-func TestEpisodesUsesOpenhongguoBatchFirst(t *testing.T) {
+func TestEpisodesFiltersHEICCoverAndSortsVIDs(t *testing.T) {
 	isolatePlaybackSession(t)
+	isolateDeviceRetry(t)
+	oldClient := httpClient
+	t.Cleanup(func() { httpClient = oldClient })
+
 	const sid = "7709153171259542553"
-	ohgMu.Lock()
-	ohgBackupEnabled = true
-	ohgClient = nil
-	ohgTransportOverride = funcSDKTransport(func(ctx context.Context, req *sdk.Request) (*sdk.Response, error) {
-		if resp, ok := mockOpenhongguoRegister(req); ok {
-			return resp, nil
+	httpClient = &http.Client{Transport: signingTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/service/2/device_register/" {
+			return jsonResponse(`{"device_id_str":"1234567890123456789","install_id_str":"2345678901234567890"}`), nil
 		}
-		if strings.Contains(req.URL, "/novel/player/multi_video_detail/player/v1") {
-			return &sdk.Response{
-				StatusCode: 200,
-				Body: []byte(`{"code":0,"data":{"7709153171259542553":{"video_data":{
-					"series_id_str":"7709153171259542553",
-					"series_title":"测试短剧",
-					"series_intro":"简介",
-					"series_cover":"https://img.example.com/poster.heic",
-					"episode_cnt":2,
-					"episode_right_text":"全2集",
-					"related_album_id":"7710935414118304830",
-					"video_list":[
-						{"vid":"7709153246937353278","vid_index":2,"title":"第2集"},
-						{"vid":"7709153182684826686","vid_index":1,"title":"第1集"}
-					]
-				}}}}`),
-			}, nil
+		if req.URL.Path == videoDetailPath {
+			return jsonResponse(`{"code":0,"data":{"video_data":{
+				"series_id_str":"7709153171259542553",
+				"series_title":"测试短剧",
+				"series_intro":"简介",
+				"series_cover":"https://img.example.com/poster.heic",
+				"episode_cnt":2,
+				"episode_right_text":"全2集",
+				"related_album_id":"7710935414118304830",
+				"video_list":[
+					{"vid":"7709153246937353278","vid_index":2,"title":"第2集"},
+					{"vid":"7709153182684826686","vid_index":1,"title":"第1集"}
+				]
+			}}}`), nil
 		}
-		t.Fatalf("unexpected openhongguo request: %s", req.URL)
-		return nil, nil
-	})
-	ohgMu.Unlock()
+		return jsonResponse(""), nil
+	})}
 
 	d, err := Episodes(context.Background(), sid)
 	if err != nil {
@@ -75,47 +58,6 @@ func TestEpisodesUsesOpenhongguoBatchFirst(t *testing.T) {
 	}
 	if len(d.VIDs) != 2 || d.VIDs[0] != "7709153182684826686" || d.VIDs[1] != "7709153246937353278" {
 		t.Fatalf("episodes not sorted by number: %v", d.VIDs)
-	}
-}
-
-func TestEpisodesFallsBackToOpenhongguoListEpisodes(t *testing.T) {
-	isolatePlaybackSession(t)
-	const sid = "7709153171259542553"
-	ohgMu.Lock()
-	ohgBackupEnabled = true
-	ohgClient = nil
-	ohgTransportOverride = funcSDKTransport(func(ctx context.Context, req *sdk.Request) (*sdk.Response, error) {
-		if resp, ok := mockOpenhongguoRegister(req); ok {
-			return resp, nil
-		}
-		if strings.Contains(req.URL, "/novel/player/multi_video_detail/player/v1") {
-			return &sdk.Response{StatusCode: 200, Body: []byte(`{"code":0,"data":{}}`)}, nil
-		}
-		if strings.Contains(req.URL, "/novel/player/video_detail/v1/") {
-			return &sdk.Response{
-				StatusCode: 200,
-				Body: []byte(`{"code":0,"data":{"video_data":{
-					"series_id_str":"7709153171259542553",
-					"series_title":"测试短剧",
-					"episode_cnt":2,
-					"video_list":[
-						{"vid":"7709153182684826686","vid_index":1},
-						{"vid":"7709153246937353278","vid_index":2}
-					]
-				}}}`),
-			}, nil
-		}
-		t.Fatalf("unexpected openhongguo request: %s", req.URL)
-		return nil, nil
-	})
-	ohgMu.Unlock()
-
-	d, err := Episodes(context.Background(), sid)
-	if err != nil {
-		t.Fatalf("Episodes fallback to ListEpisodes failed: %v", err)
-	}
-	if len(d.VIDs) != 2 || d.VIDs[0] != "7709153182684826686" || d.VIDs[1] != "7709153246937353278" {
-		t.Fatalf("unexpected vids: %v", d.VIDs)
 	}
 }
 
@@ -322,8 +264,8 @@ func TestEpisodeSocialResolvesObfuscatedTokenAndHandles404(t *testing.T) {
 func TestEpisodesReturnsErrNotReleasedWithoutFallingThroughTo404(t *testing.T) {
 	isolatePlaybackSession(t)
 	isolateDeviceRetry(t)
-	oldSite := siteClient
-	t.Cleanup(func() { siteClient = oldSite })
+	oldClient, oldSite := httpClient, siteClient
+	t.Cleanup(func() { httpClient, siteClient = oldClient, oldSite })
 
 	const sid = "7711670675403983897"
 	siteCalled := false
@@ -331,30 +273,21 @@ func TestEpisodesReturnsErrNotReleasedWithoutFallingThroughTo404(t *testing.T) {
 		siteCalled = true
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("not found"))}, nil
 	})}
-
-	ohgMu.Lock()
-	ohgBackupEnabled = true
-	ohgClient = nil
-	ohgTransportOverride = funcSDKTransport(func(ctx context.Context, req *sdk.Request) (*sdk.Response, error) {
-		if resp, ok := mockOpenhongguoRegister(req); ok {
-			return resp, nil
+	httpClient = &http.Client{Transport: signingTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/service/2/device_register/" {
+			return jsonResponse(`{"device_id_str":"1234567890123456789","install_id_str":"2345678901234567890"}`), nil
 		}
-		if strings.Contains(req.URL, "/novel/player/multi_video_detail/player/v1") {
-			return &sdk.Response{
-				StatusCode: 200,
-				Body: []byte(`{"code":0,"data":{"7711670675403983897":{"video_data":{
-					"series_id_str":"7711670675403983897",
-					"series_title":"符仙人：符道之祖第十八季",
-					"episode_cnt":0,
-					"episode_right_text":"全0集",
-					"video_list":[]
-				}}}}`),
-			}, nil
+		if req.URL.Path == videoDetailPath {
+			return jsonResponse(`{"code":0,"data":{"video_data":{
+				"series_id_str":"7711670675403983897",
+				"series_title":"符仙人：符道之祖第十八季",
+				"episode_cnt":0,
+				"episode_right_text":"全0集",
+				"video_list":[]
+			}}}`), nil
 		}
-		t.Fatalf("unexpected fallback request for unreleased series: %s", req.URL)
-		return nil, nil
-	})
-	ohgMu.Unlock()
+		return jsonResponse(""), nil
+	})}
 
 	_, err := Episodes(context.Background(), sid)
 	if err != ErrNotReleased {
@@ -362,34 +295,5 @@ func TestEpisodesReturnsErrNotReleasedWithoutFallingThroughTo404(t *testing.T) {
 	}
 	if siteCalled {
 		t.Fatal("should not fall through to website 404 for unreleased series")
-	}
-}
-
-func TestSeasonsViaOpenhongguoSkipsUnreleasedZeroEpisodeSeasons(t *testing.T) {
-	isolatePlaybackSession(t)
-	ohgMu.Lock()
-	ohgBackupEnabled = true
-	ohgClient = nil
-	ohgTransportOverride = funcSDKTransport(func(ctx context.Context, req *sdk.Request) (*sdk.Response, error) {
-		if resp, ok := mockOpenhongguoRegister(req); ok {
-			return resp, nil
-		}
-		return &sdk.Response{
-			StatusCode: 200,
-			Body: []byte(`{"code":0,"data":{"album_data":{"album_id":"7667228805131406360","album_title":"符仙人","season_cnt":2,"series_list":[
-				{"series_id":"7710256822552103998","series_title":"符仙人第十七季","season_index":17,"episode_cnt":290,"series_cover":"https://img.example.com/s17.jpg"},
-				{"series_id":"7711670675403983897","series_title":"符仙人第十八季","season_index":18,"episode_cnt":0,"series_cover":"https://img.example.com/s18.jpg"}
-			]}}}`),
-		}, nil
-	})
-	ohgMu.Unlock()
-
-	seed := Series{ID: "7710256822552103998", Title: "符仙人第十七季", EpisodeCount: 290}
-	seasons, err := SeasonsProgress(context.Background(), seed, "7667228805131406360", nil)
-	if err != nil {
-		t.Fatalf("SeasonsProgress failed: %v", err)
-	}
-	if len(seasons) != 1 || seasons[0].ID != "7710256822552103998" {
-		t.Fatalf("expected unreleased season to be filtered out, got %+v", seasons)
 	}
 }

@@ -128,6 +128,8 @@ type danmakuPageData struct {
 // flexString reads a JSON string or number as its text.
 type flexString string
 
+func (f flexString) String() string { return string(f) }
+
 func (f *flexString) UnmarshalJSON(b []byte) error {
 	var s string
 	if json.Unmarshal(b, &s) == nil {

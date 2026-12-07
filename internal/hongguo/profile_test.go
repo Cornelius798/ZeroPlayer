@@ -38,7 +38,7 @@ func TestProtocolRefreshVerifyCacheAndReset(t *testing.T) {
 	p.ProfileVersion = "2099.01.01-hotfix"
 	p.MinAppVersion = "0.1.10"
 	p.MaxAppVersion = "0.9.99"
-	p.Playback.RouteOrder = []string{"v5_full", "openhongguo"}
+	p.Playback.RouteOrder = []string{"v5_full"}
 	p.Playback.FullDeviceLevel = 1
 	p.Playback.MedusaV5.FullField21Status = 312
 	raw, err := json.Marshal(p)
@@ -156,7 +156,9 @@ func TestProtocolSecurityAndVersionBoundaries(t *testing.T) {
 	t.Run("untrusted domains rejected (SSRF protection)", func(t *testing.T) {
 		cases := []func(*ProtocolProfile){
 			func(p *ProtocolProfile) { p.Playback.AppAPIBase = "https://attacker.example.com" },
-			func(p *ProtocolProfile) { p.Playback.RegisterURL = "http://log5-applog-lf.fqnovel.com/service/2/device_register/" },
+			func(p *ProtocolProfile) {
+				p.Playback.RegisterURL = "http://log5-applog-lf.fqnovel.com/service/2/device_register/"
+			},
 			func(p *ProtocolProfile) { p.Playback.FallbackHost = "127.0.0.1" },
 			func(p *ProtocolProfile) { p.Playback.AllowedMediaDomains = []string{"attacker.example.com"} },
 			func(p *ProtocolProfile) { p.Playback.AllowedVideoInfoDomains = []string{"snssdk.com.evil.test"} },
@@ -239,7 +241,7 @@ func TestResolvePlaySingleVideoModelV5PrimaryAndFlatParse(t *testing.T) {
 	if err := json.Unmarshal(embeddedProfileJSON, &p); err != nil {
 		t.Fatal(err)
 	}
-	p.Playback.RouteOrder = []string{"video_model_v5", "v5_full", "v5_post", "v5_tab", "openhongguo"}
+	p.Playback.RouteOrder = []string{"video_model_v5", "v5_full", "v5_post", "v5_tab"}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)

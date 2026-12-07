@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"math/bits"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"smovie/internal/drm"
 )
 
 const (
@@ -601,27 +602,8 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 	defer cancel()
 	prof := activeProfile()
 	pb := prof.raw.Playback
-	activeRoutes := selectActiveRoutes(pb.RouteOrder)
-	ohgAllowed := routeInList(activeRoutes, "openhongguo") && isOpenhongguoBackupEnabled()
-	ohgFirst := len(activeRoutes) > 0 && activeRoutes[0] == "openhongguo" && ohgAllowed
-	if ohgFirst {
-		if info, err := resolvePlayViaOpenhongguo(ctx, vid, maxPx); err == nil {
-			recordRouteSuccess("openhongguo")
-			return info, nil
-		} else {
-			recordRouteEmpty("openhongguo")
-		}
-	}
 	model, err := loadVideoModel(ctx, vid)
 	if err != nil {
-		if !ohgFirst && errors.Is(err, errEmpty) && ctx.Err() == nil && ohgAllowed {
-			if backup, backupErr := resolvePlayViaOpenhongguo(ctx, vid, maxPx); backupErr == nil {
-				recordRouteSuccess("openhongguo")
-				return backup, nil
-			} else {
-				recordRouteEmpty("openhongguo")
-			}
-		}
 		return nil, fmt.Errorf("取源失败：%w", err)
 	}
 	rows := model.rows()
@@ -1020,40 +1002,19 @@ func checkMediaURL(raw string) error {
 	return errors.New("片源返回了不受支持的服务地址")
 }
 
-// deriveContentKey turns a spade_a into the media's AES-128 key.
+// deriveContentKey turns a spade_a into the media's AES-128 key. It
+// normalizes URL-safe base64 and padding (smovie's spade_a values may use
+// - and _ and omit padding), then uses the vendored DRM derivation
+// (internal/drm, ported from openhongguo) which also handles the app_v2 /
+// web_v2 scheme the old inline version did not.
 func deriveContentKey(value string) ([]byte, error) {
 	s := strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimSpace(value))
-	raw, err := base64.StdEncoding.DecodeString(padBase64(s))
+	k, err := drm.Derive(padBase64(s))
 	if err != nil {
-		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
-		if err != nil {
-			return nil, errors.New("spade_a 无法解码")
-		}
+		return nil, errors.New("解密密钥派生失败")
 	}
-	if len(raw) < 3 {
-		return nil, errors.New("spade_a too short")
-	}
-	v8 := len(raw) - int(raw[0]^raw[1]^raw[2]) + 47
-	v8 = min(v8, len(raw)-1)
-	if v8 < 33 {
-		return nil, errors.New("spade_a key length invalid")
-	}
-	work := append([]byte(nil), raw[1:1+v8]...)
-	a, b := byte(85), byte(246)
-	for i := 0; i < v8; i++ {
-		old := work[i]
-		prev := b
-		if i&1 == 1 {
-			prev = a
-			a = old
-		} else {
-			b = old
-		}
-		pop := bits.OnesCount(uint(i))
-		work[i] = byte(-21 - pop + int(prev^old))
-	}
-	key, err := hex.DecodeString(string(work[1:33]))
-	if err != nil {
+	key, err := hex.DecodeString(k.Hex)
+	if err != nil || len(key) != 16 {
 		return nil, errors.New("视频密钥格式无效")
 	}
 	return key, nil

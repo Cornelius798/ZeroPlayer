@@ -172,9 +172,7 @@ type app struct {
 	signerURL        string
 	signerToken      string
 
-	// Remote related recommendations (by series ID), trending search queries,
-	// and live search page state.
-	recommends          map[string]*loaded[[]hongguo.Series]
+	// Trending search queries and live search page state.
 	hotSearch           *loaded[[]hongguo.HotQuery]
 	searchInput         ui.Handle
 	searchSuggestions   []string
@@ -205,7 +203,6 @@ func newApp() *app {
 		episodeCache:   map[string]*hongguo.Detail{},
 		infos:          map[string]*loaded[hongguo.SeriesInfo]{},
 		epInfos:        map[string]*loaded[hongguo.EpisodeInfo]{},
-		recommends:     map[string]*loaded[[]hongguo.Series]{},
 		autoNext:       st.AutoNext,
 		holdLock:       st.HoldLock,
 		panelFull:      st.PanelFullScreen,
@@ -772,7 +769,6 @@ var onReady func(*app)
 func main() {
 	// The danmaku API hands each anonymous identity its own subset: keep one.
 	hongguo.DanmakuIdentityFile = filepath.Join(configDir(), "danmaku-device.json")
-	hongguo.SetOpenhongguoProfileFile(filepath.Join(configDir(), "openhongguo-device.json"))
 	var a *app
 	hongguo.InitProtocol(hongguo.ProtocolOptions{
 		CacheDir:   configDir(),

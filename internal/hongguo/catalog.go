@@ -316,28 +316,14 @@ var ErrNotReleased = errors.New("该剧暂未上线，暂无可播放分集")
 
 // Episodes loads a series' full episode list. The official website truncated
 // vid_list to preview episodes and replaced numeric IDs with obfuscated v1_
-// tokens, so this prefers signed App detail endpoints (openhongguo first, then
-// built-in signed video_detail/v1 and multi_video_detail/preload/v1) and keeps
-// the public website as a last-resort fallback.
+// tokens, so this prefers signed App detail endpoints (built-in signed
+// video_detail/v1 and multi_video_detail/preload/v1) and keeps the public
+// website as a last-resort fallback.
 func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 	if !seriesIDPattern.MatchString(seriesID) {
 		return nil, errors.New("剧集编号无效")
 	}
 	var lastErr error
-	if isOpenhongguoBackupEnabled() {
-		if d, err := episodesViaOpenhongguo(ctx, seriesID); err == nil {
-			rememberSeriesVIDs(seriesID, d.VIDs)
-			return d, nil
-		} else {
-			if errors.Is(err, ErrNotReleased) {
-				return nil, ErrNotReleased
-			}
-			if ctx.Err() != nil {
-				return nil, fmt.Errorf("获取分集失败：%w", ctx.Err())
-			}
-			lastErr = err
-		}
-	}
 	if d, err := episodesViaAppVideoDetail(ctx, seriesID); err == nil {
 		rememberSeriesVIDs(seriesID, d.VIDs)
 		return d, nil
@@ -551,7 +537,7 @@ func parseAppSeriesVideoData(seriesID string, v appSeriesVideoData) (*Detail, er
 		Series: Series{
 			ID:           seriesID,
 			Title:        title,
-			Cover:        ohgSafeCoverURL(v.Cover),
+			Cover:        safeCoverURL(v.Cover),
 			Intro:        strings.TrimSpace(v.Intro),
 			EpisodeCount: epCount,
 			EpisodeLabel: label,
@@ -559,6 +545,16 @@ func parseAppSeriesVideoData(seriesID string, v appSeriesVideoData) (*Detail, er
 		VIDs:    vids,
 		AlbumID: albumID,
 	}, nil
+}
+
+// safeCoverURL keeps a cover URL when it is a plain https image, dropping
+// HEIC covers the image pipeline cannot show.
+func safeCoverURL(raw string) string {
+	u := imageURL(raw)
+	if u == "" || strings.Contains(strings.ToLower(u), ".heic") {
+		return ""
+	}
+	return u
 }
 
 func episodesFrom(ctx context.Context, u, seriesID string) (*Detail, error) {

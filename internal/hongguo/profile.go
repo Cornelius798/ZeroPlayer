@@ -76,8 +76,6 @@ type PlaybackProfile struct {
 	TabVideoAPI             string                  `json:"tab_video_api,omitempty"`
 	FallbackHost            string                  `json:"fallback_host,omitempty"`
 	RegisterURL             string                  `json:"register_url,omitempty"`
-	OpenhongguoAPIOrigin    string                  `json:"openhongguo_api_origin,omitempty"`
-	OpenhongguoRegOrigin    string                  `json:"openhongguo_register_origin,omitempty"`
 	VideoUA                 string                  `json:"video_ua,omitempty"`
 	PlaybackUA              string                  `json:"playback_ua,omitempty"`
 	RegisterUA              string                  `json:"register_ua,omitempty"`
@@ -441,7 +439,6 @@ func resetPlaybackSession() {
 	default:
 	}
 	resetRouteHealth()
-	resetOpenhongguoClient()
 }
 
 func fetchBounded(ctx context.Context, client *http.Client, rawURL string, limit int64) ([]byte, error) {
@@ -582,7 +579,7 @@ func compileProfile(raw []byte, appVersion, source string, updatedAt time.Time) 
 	}
 	for _, route := range p.Playback.RouteOrder {
 		switch route {
-		case "video_model_v5", "v5_post", "v5_tab", "v5_full", "openhongguo":
+		case "video_model_v5", "v5_post", "v5_tab", "v5_full":
 			r.routeSet[route] = true
 		default:
 			return nil, fmt.Errorf("未知的取源路由 %q", route)
@@ -709,16 +706,6 @@ func validateProfileURLs(p *ProtocolProfile) error {
 	if p.Playback.PreloadVideoAPI != "" {
 		if err := checkTrustedURL(p.Playback.PreloadVideoAPI, trustedAPISuffixes); err != nil {
 			return fmt.Errorf("playback.preload_video_api 不受信任：%w", err)
-		}
-	}
-	if p.Playback.OpenhongguoAPIOrigin != "" {
-		if err := checkTrustedURL(p.Playback.OpenhongguoAPIOrigin, trustedAPISuffixes); err != nil {
-			return fmt.Errorf("playback.openhongguo_api_origin 不受信任：%w", err)
-		}
-	}
-	if p.Playback.OpenhongguoRegOrigin != "" {
-		if err := checkTrustedURL(p.Playback.OpenhongguoRegOrigin, trustedAPISuffixes); err != nil {
-			return fmt.Errorf("playback.openhongguo_register_origin 不受信任：%w", err)
 		}
 	}
 	if !hostMatchesAny(p.Playback.FallbackHost, trustedAPISuffixes) {

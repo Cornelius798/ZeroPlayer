@@ -166,13 +166,6 @@ func isolatePlaybackSession(t *testing.T) {
 	protocolMu.Unlock()
 	routeClock = time.Now
 	resetRouteHealth()
-	ohgMu.Lock()
-	oldBackup := ohgBackupEnabled
-	oldTransport := ohgTransportOverride
-	ohgBackupEnabled = false
-	ohgTransportOverride = nil
-	ohgClient = nil
-	ohgMu.Unlock()
 	_ = SetSignerConfig("", "")
 	base, err := compileProfile(embeddedProfileJSON, "", "embedded", time.Time{})
 	if err == nil {
@@ -206,11 +199,6 @@ func isolatePlaybackSession(t *testing.T) {
 		lastAutoRefreshAt = oldAutoRefresh
 		protocolMu.Unlock()
 		_ = SetSignerConfig(oldSigner.URL, oldSigner.Token)
-		ohgMu.Lock()
-		ohgBackupEnabled = oldBackup
-		ohgTransportOverride = oldTransport
-		ohgClient = nil
-		ohgMu.Unlock()
 	})
 }
 
