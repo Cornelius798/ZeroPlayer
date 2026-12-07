@@ -769,6 +769,7 @@ var onReady func(*app)
 func main() {
 	// The danmaku API hands each anonymous identity its own subset: keep one.
 	hongguo.DanmakuIdentityFile = filepath.Join(configDir(), "danmaku-device.json")
+	hongguo.SetOpenhongguoProfileFile(filepath.Join(configDir(), "openhongguo-device.json"))
 	var a *app
 	hongguo.InitProtocol(hongguo.ProtocolOptions{
 		CacheDir:   configDir(),
