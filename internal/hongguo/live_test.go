@@ -3,6 +3,7 @@ package hongguo
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,6 +165,20 @@ func TestLiveCatalog(t *testing.T) {
 func TestLiveContract(t *testing.T) {
 	if os.Getenv("SMOVIE_LIVE") == "" {
 		t.Skip("set SMOVIE_LIVE=1 to run the live contract check")
+	}
+	// Test-only sandbox mode: SMOVIE_USE_ENV_PROXY=1 routes the playback /
+	// catalog / media clients through HTTP_PROXY/HTTPS_PROXY from the
+	// environment instead of the production direct-Dial/DoH transport, so
+	// live playback can be tested from a sandbox whose bare TCP is hijacked
+	// to the egress proxy. This lives ONLY in this _test.go file — go build
+	// excludes test files, so the shipped app is unaffected and its default
+	// (direct dial) behaviour is unchanged. The clients are restored when
+	// the test ends.
+	if os.Getenv("SMOVIE_USE_ENV_PROXY") == "1" {
+		oldHTTP, oldSite, oldMedia := httpClient, siteClient, mediaClient
+		proxyClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
+		httpClient, siteClient, mediaClient = proxyClient, proxyClient, proxyClient
+		defer func() { httpClient, siteClient, mediaClient = oldHTTP, oldSite, oldMedia }()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
