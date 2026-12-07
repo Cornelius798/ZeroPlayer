@@ -189,28 +189,14 @@ func helios(ts, random uint32) string {
 
 func heliosWithLicense(ts, random uint32, license string) string {
 	digest := md5.Sum(join(le32(random), []byte("8662")))
-	ascii := []byte(hex.EncodeToString(digest[:]))
-	words := []uint64{}
-	for i := 0; i < 4; i++ {
-		words = append(words, binary.LittleEndian.Uint64(ascii[i*8:]))
-	}
-	b0, b8 := words[0], words[1]
-	table := []uint64{b0}
-	words = words[2:]
-	for i := 0; i < 34; i++ {
-		x := (bits.RotateLeft64(b8, -8) + b0) ^ uint64(i)
-		words = append(words, x)
-		x ^= bits.RotateLeft64(b0, -61)
-		table = append(table, x)
-		b0, b8 = x, words[0]
-		words = words[1:]
-	}
+	key := []byte(hex.EncodeToString(digest[:]))
+	schedule := arxSchedule(key, -61)
 	plain := pkcs7([]byte(fmt.Sprintf("%d-%s-8662", ts, license)))
 	out := le32(random)
 	for at := 0; at < len(plain); at += 16 {
 		a, b := binary.LittleEndian.Uint64(plain[at:]), binary.LittleEndian.Uint64(plain[at+8:])
-		for i := 0; i < 34; i++ {
-			b = table[i] ^ (a + bits.RotateLeft64(b, -8))
+		for i := 0; i < arxScheduleRounds; i++ {
+			b = schedule[i] ^ (a + bits.RotateLeft64(b, -8))
 			a = b ^ bits.RotateLeft64(a, -61)
 		}
 		out = binary.LittleEndian.AppendUint64(out, a)

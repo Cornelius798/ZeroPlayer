@@ -112,14 +112,7 @@ func playbackLadon(ts uint32, aid string, nonce uint32) string {
 	salt := le32(nonce)
 	digest := md5.Sum(join(salt, []byte(aid)))
 	key := []byte(hex.EncodeToString(digest[:]))
-	var schedule [35]uint64
-	schedule[0] = binary.LittleEndian.Uint64(key)
-	pending := []uint64{binary.LittleEndian.Uint64(key[8:]), binary.LittleEndian.Uint64(key[16:]), binary.LittleEndian.Uint64(key[24:])}
-	for i := 0; i < 34; i++ {
-		next := (bits.RotateLeft64(pending[i], -8) + schedule[i]) ^ uint64(i)
-		pending = append(pending, next)
-		schedule[i+1] = next ^ bits.RotateLeft64(schedule[i], 3)
-	}
+	schedule := arxSchedule(key, 3)
 	message := pkcs7([]byte(strconv.FormatUint(uint64(ts), 10) + "-" + playbackLicenseID + "-" + aid))
 	for offset := 0; offset < len(message); offset += 16 {
 		a := binary.LittleEndian.Uint64(message[offset:])

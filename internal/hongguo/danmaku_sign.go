@@ -90,21 +90,12 @@ func le64(b []byte) uint64 { return binary.LittleEndian.Uint64(b) }
 
 func commentLadon(aid string, stamp int64, prefix []byte) string {
 	sum := md5.Sum(append(append([]byte(nil), prefix...), aid...))
-	digest := []byte(hex.EncodeToString(sum[:]))
-	left, right := le64(digest[0:8]), le64(digest[8:16])
-	queue := []uint64{le64(digest[16:24]), le64(digest[24:32])}
-	keys := make([]uint64, 0, 34)
-	for i := 0; i < 34; i++ {
-		keys = append(keys, left)
-		mixed := (bits.RotateLeft64(right, -8) + left) ^ uint64(i)
-		queue = append(queue, mixed)
-		left = mixed ^ bits.RotateLeft64(left, 3)
-		right, queue = queue[0], queue[1:]
-	}
+	key := []byte(hex.EncodeToString(sum[:]))
+	schedule := arxSchedule(key, 3)
 	data := pkcs7([]byte(strconv.FormatInt(stamp, 10) + "-1611921764-3019"))
 	for off := 0; off < len(data); off += 16 {
 		bl, br := le64(data[off:]), le64(data[off+8:])
-		for _, k := range keys {
+		for _, k := range schedule[:arxScheduleRounds] {
 			br = k ^ (bl + bits.RotateLeft64(br, -8))
 			bl = br ^ bits.RotateLeft64(bl, 3)
 		}
