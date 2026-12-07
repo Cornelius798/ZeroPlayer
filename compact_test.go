@@ -55,7 +55,10 @@ func TestCompactEndpoint(t *testing.T) {
 // without it compact mode has no way to go to the next episode.
 func TestPlayerPageHasCompact(t *testing.T) {
 	for _, want := range []string{`id="compact"`, `title="精简模式 (P)"`, `/compact?to=toggle`, `compactKey`, `compact: on =>`,
-		`id="nextbtn"`, `>下一集</button>`, `$('nextbtn').onclick`, `$('nextbtn').hidden = !hasNext()`, `/step?v=`} {
+		`id="nextbtn"`, `>下一集</button>`, `$('nextbtn').onclick`, `$('nextbtn').hidden = !hasNext() || !isCompact`, `/step?v=`,
+		// The next-episode button shows only in compact mode: the flag starts
+		// off, and the compact handler sets it and re-runs the nav refresh.
+		`let isCompact = false;`, `isCompact = !!on; refreshNav();`} {
 		if !strings.Contains(playerHTML, want) {
 			t.Errorf("player page lacks %q", want)
 		}

@@ -588,6 +588,7 @@ const MUTED = {{MUTED}}, CUSTOM = {{CUSTOM}};
 let HOST_FS = {{HOST_FS}}; // the app puts the player in full screen, with its panel
 let cur = null, token = 0, sent = false;
 let compactKey = () => {}; // the compact-mode button, once the controls exist
+let isCompact = false; // the window is in compact (standalone-player) mode
 let quals = [], switching = null; // the episode's resolutions; the quality being switched to
 let lastReport = 0;
 // report tells the app where the episode is, for the history.
@@ -610,7 +611,7 @@ const hasPrev = () => cur && cur.ep > 1;
 const hasNext = () => cur && (!cur.total || cur.ep < cur.total || cur.hasNextSeason);
 let refreshNav = function () {
   $('ftitle').textContent = cur ? (cur.title ? cur.title + '  ' : '') + '第 ' + cur.ep + ' 集' : '';
-  $('prev').hidden = !hasPrev(); $('next').hidden = !hasNext(); $('endnext').hidden = !hasNext(); $('nextbtn').hidden = !hasNext();
+  $('prev').hidden = !hasPrev(); $('next').hidden = !hasNext(); $('endnext').hidden = !hasNext(); $('nextbtn').hidden = !hasNext() || !isCompact;
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.setActionHandler('previoustrack', hasPrev() ? () => step('prev') : null);
@@ -957,8 +958,10 @@ $('dmb').onclick = dmToggle;
 window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
   fullScreen: on => document.body.classList.toggle('full', !!on),
   panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS,
-  // Compact mode: the button shows whether the window is compact.
-  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; } };
+  // Compact mode: the button shows whether the window is compact, and the
+  // next-episode button only shows in compact mode (the regular UI has its
+  // own next-episode button below the player).
+  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; isCompact = !!on; refreshNav(); } };
 
 // The title opens the panel, and keeps the controls while the pointer is on it.
 $('ftitle').onclick = () => post('/fullscreen?to=panel');
