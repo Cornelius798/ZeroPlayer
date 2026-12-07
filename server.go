@@ -447,6 +447,7 @@ body.active .side{opacity:1;pointer-events:auto}
 .side:active{transform:scale(.94)}
 .side span{font-size:10px;opacity:.9}
 .side[hidden]{display:none}
+#nextbtn[hidden]{display:none}
 #prev{left:12px} #next{right:12px}
 .center{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
   background:rgba(0,0,0,.6);text-align:center;padding:24px}
