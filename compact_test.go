@@ -49,9 +49,13 @@ func TestCompactEndpoint(t *testing.T) {
 }
 
 // The player page carries the compact-mode button and toggle, and no
-// picture-in-picture window is left.
+// picture-in-picture window is left. It also carries the next-episode
+// button in the control bar, which works in compact mode: on Windows
+// the floating side buttons are hidden by the custom controls, so
+// without it compact mode has no way to go to the next episode.
 func TestPlayerPageHasCompact(t *testing.T) {
-	for _, want := range []string{`id="compact"`, `title="精简模式 (P)"`, `/compact?to=toggle`, `compactKey`, `compact: on =>`} {
+	for _, want := range []string{`id="compact"`, `title="精简模式 (P)"`, `/compact?to=toggle`, `compactKey`, `compact: on =>`,
+		`id="nextbtn"`, `>下一集</button>`, `$('nextbtn').onclick`, `$('nextbtn').hidden = !hasNext()`, `/step?v=`} {
 		if !strings.Contains(playerHTML, want) {
 			t.Errorf("player page lacks %q", want)
 		}
@@ -114,6 +118,91 @@ func TestCompactSnapNeeded(t *testing.T) {
 			t.Errorf("compactSnapNeeded(%d, %d, %d, %d) = %v, want %v", c.curW, c.curH, c.targetW, c.targetH, got, c.want)
 		}
 	}
+}
+
+// The player page's next-episode button posts to /step, which steps
+// the app to the next episode — the same path the episode list and
+// the end-of-episode auto-play use, cross-season included.
+func TestStepEndpoint(t *testing.T) {
+	var gotVid string
+	var gotDelta int
+	var gotEnded bool
+	var called bool
+	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
+	srv, err := startMediaServer(lib, playerEvents{step: func(vid string, delta int, ended bool) { called = true; gotVid, gotDelta, gotEnded = vid, delta, ended }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStep := func() bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for !called && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		return called
+	}
+	resp, err := http.Post(srv.base+"/step?v=123456789&to=next", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("POST /step next: status %d, want 204", resp.StatusCode)
+	}
+	if !waitStep() || gotVid != "123456789" || gotDelta != 1 || gotEnded {
+		t.Fatalf("step next: called %v vid %q delta %d ended %v, want true 123456789 1 false", called, gotVid, gotDelta, gotEnded)
+	}
+	// Previous episode: same endpoint, delta -1.
+	called = false
+	resp, err = http.Post(srv.base+"/step?v=123456789&to=prev", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !waitStep() || gotDelta != -1 {
+		t.Fatalf("step prev: called %v delta %d, want true -1", called, gotDelta)
+	}
+	// A bad video id or direction is ignored.
+	called = false
+	resp, err = http.Post(srv.base+"/step?v=abc&to=next", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("POST /step bad vid: status %d, want 204", resp.StatusCode)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if called {
+		t.Fatalf("step called for a bad video id, want ignored")
+	}
+}
+
+// The debounced snap only runs for the generation it was armed for:
+// a newer resize supersedes it, so a stale timer never snaps over a
+// newer drag. It is a no-op without a window.
+func TestCompactSnapNow(t *testing.T) {
+	a := &app{}
+	a.compactSnapGen = 3
+	a.compactSnapNow(2) // stale generation: ignored
+	a.compactSnapNow(3) // current: fit is a no-op without a window
+}
+
+// Arming the snap bumps the generation and arms a timer; re-arming
+// supersedes the old timer.
+func TestCompactSnapArm(t *testing.T) {
+	a := &app{}
+	a.armCompactSnap()
+	if a.compactSnapGen != 1 {
+		t.Fatalf("arm: gen %d, want 1", a.compactSnapGen)
+	}
+	if a.compactSnapTimer == nil {
+		t.Fatal("arm: no timer")
+	}
+	a.armCompactSnap()
+	if a.compactSnapGen != 2 {
+		t.Fatalf("re-arm: gen %d, want 2", a.compactSnapGen)
+	}
+	a.compactSnapTimer.Stop()
 }
 
 // The compact window opens at a sensible size for the video's shape:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -35,6 +36,13 @@ const compactMinContentWidth = 240
 // opens, so a 9:16 drama opens portrait and a 16:9 video landscape,
 // both filling the window.
 const compactShortSide = 420
+
+// compactSnapSettle is how long the compact window waits with no
+// further resize before snapping to the video's aspect ratio. A live
+// drag fires resizes rapidly; snapping on every one fights the drag
+// and tears the video, worst from a bottom corner, which only grows
+// the content area. The snap waits for the drag to settle instead.
+const compactSnapSettle = 120 * time.Millisecond
 
 // compactMaxEntryWidth and compactMaxEntryHeight cap the compact
 // window on entry, so an extreme aspect never opens a window bigger
@@ -183,6 +191,9 @@ func (a *app) setCompactMode(on bool) {
 		a.tellPlayer("smovie.compact", true)
 	} else {
 		a.compactMode = false
+		if a.compactSnapTimer != nil {
+			a.compactSnapTimer.Stop()
+		}
 		a.win.SetAlwaysOnTop(a.compactSavedOnTop)
 		a.win.SetMinimumSize(mainMinWidth, mainMinHeight)
 		if a.compactSaved {
@@ -226,6 +237,33 @@ func (a *app) fitCompactToVideo() {
 	}
 	a.compactResizing = true
 	a.win.SetContentSize(targetW, targetH)
+}
+
+// armCompactSnap schedules the aspect snap for once the resize
+// settles. Each resize re-arms the timer, so a live drag never snaps
+// mid-drag: the snap runs once, after the user has let go.
+func (a *app) armCompactSnap() {
+	a.compactSnapGen++
+	gen := a.compactSnapGen
+	if a.compactSnapTimer != nil {
+		a.compactSnapTimer.Stop()
+	}
+	a.compactSnapTimer = time.AfterFunc(compactSnapSettle, func() {
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() { a.compactSnapNow(gen) })
+	})
+}
+
+// compactSnapNow runs the debounced aspect snap for resize
+// generation gen: only when no newer resize arrived since the timer
+// was armed, so a stale timer never snaps over a newer drag.
+func (a *app) compactSnapNow(gen int) {
+	if gen != a.compactSnapGen {
+		return
+	}
+	a.fitCompactToVideo()
 }
 
 // compactPlayer is the player alone, filling the main window in

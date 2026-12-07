@@ -143,6 +143,12 @@ type app struct {
 	// the window's own OnResize ignores the resize it causes, so
 	// the aspect snap never chases itself.
 	compactResizing bool
+	// compactSnapTimer is the pending debounced aspect snap after a
+	// compact resize, and compactSnapGen counts the resizes: a snap
+	// only runs when the count has not moved since the timer was
+	// armed, so it waits for the drag to settle.
+	compactSnapTimer *time.Timer
+	compactSnapGen   int
 	// panelFull is the setting: on macOS, the app fills the screen with
 	// the player, as hostFullScreen says.
 	panelFull bool
@@ -817,7 +823,10 @@ func main() {
 		win.OnUnmaximize(func() { win.Invalidate() })
 		win.OnEnterFullScreen(func() { win.Invalidate() })
 		// In compact mode, a resize snaps the window back to the
-		// video's aspect ratio, so it never letterboxes.
+		// video's aspect ratio, so it never letterboxes. The snap
+		// waits for the drag to settle: snapping on every resize
+		// event fights the drag and tears the video, worst from a
+		// bottom corner, which only grows the content area.
 		win.OnResize(func() {
 			if !a.compactMode {
 				return
@@ -827,7 +836,7 @@ func main() {
 				a.compactResizing = false
 				return
 			}
-			a.fitCompactToVideo()
+			a.armCompactSnap()
 		})
 		// In compact mode, closing the window returns to the full UI
 		// instead of quitting — the standalone page's close guard.
