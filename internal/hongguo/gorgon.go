@@ -12,8 +12,11 @@
 //     server accepts.
 //   - Full-mobile Gorgon (§2.2) uses Go stdlib rc4.NewCipher (real RC4).
 //   - The danmaku Gorgon (danmaku_sign.go) uses the same
-//     assignment-not-swap KSA as legacy, with a different keystream and
-//     final pass — only the KSA is shared with it, nothing else.
+//     assignment-not-swap KSA as legacy and the same final mixing pass
+//     (gorgonMix — the old inline form, Reverse8(...) ^ 0xEB, is the
+//     same pass written differently: ^(R ^ 20) = R ^ 0xEB, proven by a
+//     throwaway test over 500 random inputs in Phase 2 module 8). Only
+//     its keystream pass differs — that stays danmaku-specific.
 //
 // What IS shared, because the old code had it byte-identical in two
 // places: the 8-byte key layout ([0x4a, flags0, 0x16, nonce>>8, 0x47,

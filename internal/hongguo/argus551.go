@@ -35,8 +35,10 @@
 //
 // Do not confuse this with the danmaku Argus (commentArgus in
 // danmaku_sign.go): that one signs a different message with a derived
-// key and its own frame. It is a separate module (Phase 2 step 9) and
-// shares nothing with this file.
+// key and its own frame. It is a separate module (Phase 2 step 9); the
+// two share only the Simon 64/128 primitive (simon64ExpandKey /
+// simon64Encrypt, shared since module 8) — the bean, key derivation,
+// and frame stay danmaku-specific.
 package hongguo
 
 import (
