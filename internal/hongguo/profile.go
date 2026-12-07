@@ -579,7 +579,7 @@ func compileProfile(raw []byte, appVersion, source string, updatedAt time.Time) 
 	}
 	for _, route := range p.Playback.RouteOrder {
 		switch route {
-		case "video_model_v5", "v5_post", "v5_tab", "v5_full":
+		case "video_model_v5", "v5_post", "v5_tab", "v5_full", "v5_player", "v5", "legacy":
 			r.routeSet[route] = true
 		default:
 			return nil, fmt.Errorf("未知的取源路由 %q", route)

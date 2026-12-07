@@ -73,8 +73,12 @@ func TestPlaybackModelRequestSignature(t *testing.T) {
 				if len(ladon) != 36 {
 					t.Error("playback request lacks full Ladon")
 				}
-				if req.Header.Get("X-Medusa") != "" {
-					t.Error("playback sends a conflicting Medusa envelope")
+				if req.Header.Get("X-Medusa") == "" {
+					// NOTE (2026-12-07, v1.0.9): x-medusa is REQUIRED here, not
+					// conflicting. The x-medusa-deleted variant returns an empty
+					// 200 live; keeping the legacy Medusa alongside the 551
+					// Argus/Ladon envelope passes the full live contract.
+					t.Error("playback omits the Medusa envelope the service requires")
 				}
 			} else {
 				if req.Header.Get("X-Medusa") == "" || len(argus) != 4 || len(ladon) != 4 {

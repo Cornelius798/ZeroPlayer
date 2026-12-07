@@ -275,7 +275,119 @@ func signedJSON(ctx context.Context, api string, payload []byte) ([]byte, error)
 			return nil, ctx.Err()
 		}
 	}
-	return signedJSONWithDevice(ctx, api, payload, playback)
+	body, err := signedJSONWithDevice(ctx, api, payload, playback)
+	if err == nil {
+		return body, nil
+	}
+	// Non-SDK fallback layers (v1.0.9): when every primary signed route
+	// returned an empty 200, try the extra built-in routes before giving
+	// up. They never touch the openhongguo SDK.
+	if playback && errors.Is(err, errEmpty) && ctx.Err() == nil {
+		if vid := tabVIDFromPayload(payload); vid != "" {
+			if fb, ferr := tryFallbackPlaybackRoutes(ctx, payload, vid); ferr == nil {
+				return fb, nil
+			} else if ferr != nil && !errors.Is(ferr, errEmpty) {
+				return nil, ferr
+			}
+		}
+	}
+	return nil, err
+}
+
+// tabVIDFromPayload extracts the episode id from a multi_video_model
+// request body (mixed_video_id_map["1004"][0]); "" when it is not one.
+func tabVIDFromPayload(payload []byte) string {
+	var modelRequest struct {
+		Mixed map[string][]string `json:"mixed_video_id_map"`
+	}
+	if json.Unmarshal(payload, &modelRequest) != nil || len(modelRequest.Mixed["1004"]) != 1 || !vidPattern.MatchString(modelRequest.Mixed["1004"][0]) {
+		return ""
+	}
+	return modelRequest.Mixed["1004"][0]
+}
+
+// fallbackPlaybackRoutes are the non-SDK fallback layers, tried in
+// configured order after the primary routes (v5_post, v5_tab, v5_full,
+// video_model_v5) all return empty 200s. All signing is in-tree.
+//   - v5_player: mobile V5 signing, POST multi_video_model/player/v1
+//     (MyDouyin's v5_player route; our v5_full uses the full 74532 profile
+//     on the same endpoint, this one uses the mobile profile).
+//   - v5: mobile V5 signing, POST multi_video_model/v1/
+//     (MyDouyin's v5 route; same endpoint as legacy but a V5 envelope).
+//   - legacy: legacy Medusa (v04.06.04) + real Argus 551 / Ladon,
+//     POST multi_video_model/v1/, x-medusa KEPT — the service requires it
+//     there since 2026-11-23 (MyDouyin PR #25); deleting it returns an
+//     empty 200 (verified live 2026-12-07).
+//
+// REJECTED 2026-12-07: guoapp-style unsigned multi_video_model/v1/
+// (random device id, four hosts, no signing headers) returns an empty 200
+// on all four hosts live — guoapp's 2026-10-17 claim no longer holds, so
+// the unsigned route was removed entirely, not shipped dormant. The
+// djapi relay and login-cookie web layers were not added either (third-
+// party relay / needs user credentials, untestable here).
+var fallbackPlaybackRoutes = []string{"v5_player", "v5", "legacy"}
+
+func tryFallbackPlaybackRoutes(ctx context.Context, payload []byte, vid string) ([]byte, error) {
+	pb := activeProfile().raw.Playback
+	var wanted []string
+	for _, r := range selectActiveRoutes(pb.RouteOrder) {
+		if routeInList(fallbackPlaybackRoutes, r) {
+			wanted = append(wanted, r)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, errEmpty
+	}
+	dev := playbackDevice
+	if dev == nil {
+		var err error
+		if dev, err = newDevice(ctx); err != nil {
+			return nil, err
+		}
+		playbackDevice = dev
+	}
+	var lastErr error
+	for _, route := range wanted {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var body []byte
+		var err error
+		switch route {
+		case "v5_player":
+			var req *http.Request
+			req, err = signedMobileRequestURL(ctx, mobileVideoAPI, mobileVideoPayloadForAPI(vid, mobileVideoAPI), dev, time.Now())
+			if err == nil {
+				body, err = doJSON(req)
+			}
+		case "v5":
+			api := pb.AppAPIBase + "/novel/player/multi_video_model/v1/"
+			var req *http.Request
+			req, err = signedMobileRequestURL(ctx, api, mobileVideoPayloadForAPI(vid, api), dev, time.Now())
+			if err == nil {
+				body, err = doJSON(req)
+			}
+		case "legacy":
+			var req *http.Request
+			req, err = signedRequest(ctx, pb.AppAPIBase+"/novel/player/multi_video_model/v1/", payload, dev, time.Now())
+			if err == nil {
+				body, err = doJSON(req)
+			}
+		}
+		if err == nil {
+			playbackDevice = dev
+			recordRouteSuccess(route)
+			return body, nil
+		}
+		lastErr = err
+		if errors.Is(err, errEmpty) {
+			recordRouteEmpty(route)
+		}
+	}
+	if lastErr == nil {
+		lastErr = errEmpty
+	}
+	return nil, lastErr
 }
 
 func routeInList(routes []string, name string) bool {
@@ -296,13 +408,10 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 	pb := prof.raw.Playback
 	var tabVID string
 	if isMobileV5PlaybackAPI(api, pb) {
-		var modelRequest struct {
-			Mixed map[string][]string `json:"mixed_video_id_map"`
-		}
-		if json.Unmarshal(payload, &modelRequest) != nil || len(modelRequest.Mixed["1004"]) != 1 || !vidPattern.MatchString(modelRequest.Mixed["1004"][0]) {
+		tabVID = tabVIDFromPayload(payload)
+		if tabVID == "" {
 			return nil, errors.New("分集编号无效")
 		}
-		tabVID = modelRequest.Mixed["1004"][0]
 	}
 	var dev *device
 	if playback {

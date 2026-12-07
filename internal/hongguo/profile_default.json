@@ -5,7 +5,7 @@
   "max_app_version": "",
   "issued_at": "2026-12-02T09:00:00Z",
   "playback": {
-    "route_order": ["v5_post", "v5_tab", "v5_full"],
+    "route_order": ["v5_post", "v5_tab", "v5_full", "v5_player", "v5", "legacy"],
     "app_api_base": "https://api5-normal-sinfonlineb.fqnovel.com",
     "single_video_api": "https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_model/v1/",
     "preload_video_api": "https://reading.snssdk.com/novel/player/multi_video_model/preload/v1",

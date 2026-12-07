@@ -97,9 +97,13 @@ func signedAPIRequest(ctx context.Context, method, api string, params url.Values
 			// The legacy playback API now requires the full 551 envelope. Its
 			// timestamp placeholders and Medusa combination return HTTP 200 with
 			// an empty body; keep other app APIs on their existing SDK profile.
+			// x-medusa is KEPT (not deleted): since 2026-11-23 the service
+			// requires it on player endpoints — MyDouyin kept it on
+			// video_model/v1/ for the same reason (PR #25) — and the
+			// x-medusa-deleted variant returns an empty 200 (verified live
+			// 2026-12-07). Only the legacy fallback route posts here.
 			req.Header.Set("x-argus", playbackArgus(query, payload, ts, random32()))
 			req.Header.Set("x-ladon", playbackLadon(ts, q.Get("aid"), random32()))
-			req.Header.Del("x-medusa")
 		}
 		if payload != nil {
 			req.Header.Set("x-ss-stub", strings.ToUpper(hex.EncodeToString(bodyHash[:])))
