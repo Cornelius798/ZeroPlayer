@@ -22,7 +22,6 @@ import (
 	"math/bits"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -98,35 +97,8 @@ func signedFullMobileRequest(ctx context.Context, payload []byte, dev *device, n
 			return nil, errors.New("无法生成 SDK 请求摘要")
 		}
 	}
-	flags := binary.LittleEndian.AppendUint64(nil, 0)
 	proof := hashF13Profile(qh, bh[:], ts, true)
-	env := proto(sf(1, 1), sf(6, m5.EnvVersion), sf(7, os.Getpid()), sf(8, q.Get("channel")),
-		sf(12, fullMobileDeviceProof(dev)), sf(14, q.Get("version_name")), sf(15, 2114), sf(19, now.UnixMilli()))
-	state := m5.FullStateJSON
-	message := proto(sf(1, prof.magic), sf(2, 5), sf(3, random32()), sf(4, "8662"), sf(5, dev.DeviceID), sf(6, m5.License),
-		sf(7, q.Get("version_name")), sf(8, m5.SDKVersion), sf(9, m5.SDKCode), sf(10, flags), sf(12, ts), sf(13, proof), sf(14, qh[:6]),
-		sf(15, proto(sf(1, 1), sf(2, 694367), sf(3, 694367), sf(5, 694367))), sf(17, ts), sf(20, "none"), sf(21, m5.FullField21Status), sf(23, env), sf(24, state))
-	random := random32()
-	hash := sm3(join(prof.signKey, le32(random), prof.signKey))
-	high := random >> 16 & 255
-	seed := le32(^((high<<11 | random>>24) ^ (high >> 5) ^ high))
-	transformed := join(flags, xmxor(message, hash))
-	for i, j := 0, len(transformed)-1; i < j; i, j = i+1, j-1 {
-		transformed[i], transformed[j] = transformed[j], transformed[i]
-	}
-	for i := range transformed {
-		transformed[i] ^= seed[(^i)&3]
-	}
-	check := uint32(0x18000001) | uint32(qh[0]&63)<<14 | uint32(proof[0]&63)<<8
-	packed := join([]byte{0xca}, le32(random32()), le32(check), transformed, []byte{byte(random >> 16), byte(random >> 24)})
-	key, iv := md5.Sum(prof.signKey[:16]), md5.Sum(prof.signKey[16:])
-	encrypted := newSigningCarrier(key[:], ts, true).encrypt(packed, iv[:])
-	header := join(le32(5), prof.magic)
-	stamp := le32(ts)
-	for i := range header {
-		header[i] ^= stamp[i&3]
-	}
-	medusa := base64.StdEncoding.EncodeToString(join(header, []byte{byte(random), byte(random >> 8), 0, 1}, encrypted))
+	medusa := buildFullMobileMedusa(q, ts, dev, now, qh, proof)
 	var checksum uint64
 	for _, b := range []byte(m5.License) {
 		checksum ^= uint64(b)
@@ -258,34 +230,8 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 			return nil, errors.New("无法生成 SDK 请求摘要")
 		}
 	}
-	flags := binary.LittleEndian.AppendUint64(nil, 0)
 	proof := hashF13Profile(qh, bh[:], ts, true)
-	env := proto(sf(1, 1), sf(6, m5.EnvVersion), sf(7, os.Getpid()), sf(8, q.Get("channel")),
-		sf(12, fullMobileDeviceProof(dev)), sf(14, q.Get("version_name")), sf(15, 2114), sf(19, now.UnixMilli()))
-	message := proto(sf(1, prof.magic), sf(2, 5), sf(3, random32()), sf(4, "8662"), sf(5, dev.DeviceID), sf(6, m5.License),
-		sf(7, q.Get("version_name")), sf(8, m5.SDKVersion), sf(9, m5.SDKCode), sf(10, flags), sf(12, ts), sf(13, proof), sf(14, qh[:6]),
-		sf(15, proto(sf(1, 1), sf(2, 694367), sf(3, 694367), sf(5, 694367))), sf(17, ts), sf(20, "none"), sf(21, m5.FullField21Status), sf(23, env), sf(24, m5.FullStateJSON))
-	random := random32()
-	hash := sm3(join(prof.signKey, le32(random), prof.signKey))
-	high := random >> 16 & 255
-	seed := le32(^((high<<11 | random>>24) ^ (high >> 5) ^ high))
-	transformed := join(flags, xmxor(message, hash))
-	for i, j := 0, len(transformed)-1; i < j; i, j = i+1, j-1 {
-		transformed[i], transformed[j] = transformed[j], transformed[i]
-	}
-	for i := range transformed {
-		transformed[i] ^= seed[(^i)&3]
-	}
-	check := uint32(0x18000001) | uint32(qh[0]&63)<<14 | uint32(proof[0]&63)<<8
-	packed := join([]byte{0xca}, le32(random32()), le32(check), transformed, []byte{byte(random >> 16), byte(random >> 24)})
-	key, iv := md5.Sum(prof.signKey[:16]), md5.Sum(prof.signKey[16:])
-	encrypted := newSigningCarrier(key[:], ts, true).encrypt(packed, iv[:])
-	header := join(le32(5), prof.magic)
-	stamp := le32(ts)
-	for i := range header {
-		header[i] ^= stamp[i&3]
-	}
-	medusa := base64.StdEncoding.EncodeToString(join(header, []byte{byte(random), byte(random >> 8), 0, 1}, encrypted))
+	medusa := buildFullMobileMedusa(q, ts, dev, now, qh, proof)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, pb.SingleVideoAPI+"?"+query, bytes.NewReader(payload))
 	if err != nil {

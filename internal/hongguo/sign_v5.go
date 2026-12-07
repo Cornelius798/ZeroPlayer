@@ -10,7 +10,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/md5"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -175,78 +174,6 @@ func signedMobileAPIRequest(ctx context.Context, method, api string, params url.
 		return req, nil
 	}
 	return nil, errors.New("无法生成播放请求签名")
-}
-
-func v5DeviceToken(nonce string) string {
-	if len(nonce) == 25 && strings.HasPrefix(nonce, "A") {
-		return nonce
-	}
-	return "A" + (nonce + "AAAAAAAAAAAAAAAAAAAAAAAA")[:24]
-}
-
-func buildMobileMedusa(query string, body []byte, ts uint32, dev *device, nonce string, started int64, nextRandom func() uint32) string {
-	prof := activeProfile()
-	pb := prof.raw.Playback
-	m5 := pb.MedusaV5
-	bh := signingBodyHash(body)
-	qh := sm3([]byte(query))
-	f13 := hashF13Profile(qh, bh[:], ts, true)
-	flags := unhex("0000000000000000")
-	deviceToken := v5DeviceToken(nonce)
-	brand := "HONOR"
-	if pb.MobileChannel == "update_64" || pb.MobileDeviceType == pb.Register.DeviceModel {
-		brand = firstNonEmpty(pb.Register.DeviceBrand, "Redmi")
-	}
-	envLaunch := int(uint64(nextRandom())*21>>32) + 100
-	envPID := int(uint64(nextRandom())*2000>>32) + 10001
-	deviceInfo := proto(
-		sf(1, 1), sf(2, 2), sf(3, "8662"), sf(4, dev.DeviceID),
-		sf(5, deviceToken), sf(6, "!noperm!"),
-		sf(7, -888888), sf(8, -888888), sf(9, 3), sf(10, -888888),
-		sf(11, "!notset!"), sf(12, "Asia/Shanghai,8"), sf(13, "zh_CN"), sf(14, 4),
-		sf(16, float32(0)), sf(17, float32(0)), sf(18, float32(0)),
-		sf(19, float32(0)), sf(20, float32(0)), sf(21, float32(0)),
-		sf(22, pb.MobileOSVersion), sf(23, 41), sf(24, 36),
-		sf(25, started), sf(26, started), sf(27, started), sf(28, int64(ts)*1000),
-		sf(29, -1), sf(30, pb.MobileDeviceType), sf(31, brand),
-		sf(32, pb.MobileDeviceType), sf(33, pb.MobileDeviceType),
-		sf(34, brand), sf(35, brand), sf(36, brand), sf(38, 31),
-	)
-	env := proto(
-		sf(1, envLaunch), sf(2, 247235599), sf(3, 247235596),
-		sf(5, 7), sf(6, m5.EnvVersion), sf(7, envPID),
-		sf(8, pb.MobileChannel), sf(12, deviceInfo),
-		sf(13, proto(sf(1, ts), sf(2, -2), sf(4, 200))),
-		sf(14, pb.MobileVersionName),
-	)
-	message := proto(sf(1, prof.magic), sf(2, 5), sf(3, nextRandom()), sf(4, "8662"),
-		sf(5, dev.DeviceID), sf(6, m5.License), sf(7, pb.MobileVersionName), sf(8, m5.SDKVersion),
-		sf(9, m5.SDKCode), sf(10, flags), sf(12, ts), sf(13, f13), sf(14, qh[:6]),
-		sf(15, proto(sf(1, 305), sf(2, 4), sf(3, 694367), sf(5, 1621072674))),
-		sf(16, deviceToken),
-		sf(17, ts), sf(20, "none"), sf(21, m5.MobileField21State), sf(23, env),
-		sf(24, m5.MobileStateJSON))
-	random := nextRandom()
-	hash := sm3(join(prof.signKey, le32(random), prof.signKey))
-	high := random >> 16 & 255
-	seed := le32(^((high<<11 | random>>24) ^ (high >> 5) ^ high))
-	transformed := join(flags, xmxor(message, hash))
-	for i, j := 0, len(transformed)-1; i < j; i, j = i+1, j-1 {
-		transformed[i], transformed[j] = transformed[j], transformed[i]
-	}
-	for i := range transformed {
-		transformed[i] ^= seed[(^i)&3]
-	}
-	check := uint32(0x18000001) | uint32(qh[0]&63)<<14 | uint32(f13[0]&63)<<8
-	packed := join([]byte{0xca}, le32(nextRandom()), le32(check), transformed, []byte{byte(random >> 16), byte(random >> 24)})
-	key, iv := md5.Sum(prof.signKey[:16]), md5.Sum(prof.signKey[16:])
-	encrypted := newSigningCarrier(key[:], ts, true).encrypt(packed, iv[:])
-	prefix := join(le32(5), prof.magic)
-	stamp := le32(ts)
-	for i := range prefix {
-		prefix[i] ^= stamp[i&3]
-	}
-	return base64.StdEncoding.EncodeToString(join(prefix, []byte{byte(random), byte(random >> 8), 0, 1}, encrypted))
 }
 
 var mobileSbox = unhex(
