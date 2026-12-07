@@ -58,7 +58,12 @@ func TestPlayerPageHasCompact(t *testing.T) {
 		`id="nextbtn"`, `>下一集</button>`, `$('nextbtn').onclick`, `$('nextbtn').hidden = !hasNext() || !isCompact`, `/step?v=`,
 		// The next-episode button shows only in compact mode: the flag starts
 		// off, and the compact handler sets it and re-runs the nav refresh.
-		`let isCompact = false;`, `isCompact = !!on; refreshNav();`} {
+		`let isCompact = false;`, `isCompact = !!on; refreshNav();`,
+		// In compact mode the video covers the window so dragging shows no
+		// black bars; the handler puts a compact class on the body, and the
+		// frozen frame uses the same fit.
+		`body.compact video{object-fit:cover}`, `document.body.classList.toggle('compact', !!on)`,
+		`(isCompact ? Math.max : Math.min)(W / v.videoWidth, H / v.videoHeight)`} {
 		if !strings.Contains(playerHTML, want) {
 			t.Errorf("player page lacks %q", want)
 		}

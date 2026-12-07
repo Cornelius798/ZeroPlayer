@@ -425,6 +425,11 @@ const playerHTML = `<!doctype html>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#fff;
   font-family:-apple-system,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;-webkit-user-select:none;user-select:none}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;outline:none}
+/* In compact mode the video covers the window: while the window is being
+   dragged its aspect is arbitrary (the snap only runs once the drag
+   settles), and cover fills it with no black bars; once the snap
+   restores the video's aspect, cover and contain look identical. */
+body.compact video{object-fit:cover}
 /* The two <video>s: one plays, the other holds the next episode, unseen.
    Their order stays, as moving a video's layer stalls it: the upper one
    only shows or doesn't. */
@@ -673,7 +678,10 @@ function freeze() {
   freezeEl.width = Math.round(W * dpr); freezeEl.height = Math.round(H * dpr);
   const g = freezeEl.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, freezeEl.width, freezeEl.height);
-  const s = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s;
+  // The frozen frame must fill the window exactly as the video shows it:
+  // cover in compact mode (the video covers while dragging), contain
+  // otherwise.
+  const s = (isCompact ? Math.max : Math.min)(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s;
   try { g.drawImage(v, (W - w) / 2 * dpr, (H - h) / 2 * dpr, w * dpr, h * dpr); } catch (_) { return false; }
   freezeEl.classList.add('show');
   frozen = frames(3);
@@ -961,7 +969,7 @@ window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pau
   // Compact mode: the button shows whether the window is compact, and the
   // next-episode button only shows in compact mode (the regular UI has its
   // own next-episode button below the player).
-  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; isCompact = !!on; refreshNav(); } };
+  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; document.body.classList.toggle('compact', !!on); isCompact = !!on; refreshNav(); } };
 
 // The title opens the panel, and keeps the controls while the pointer is on it.
 $('ftitle').onclick = () => post('/fullscreen?to=panel');
