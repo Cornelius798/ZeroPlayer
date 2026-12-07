@@ -98,7 +98,9 @@ func TestFullMobileProfileBindsFinalBytes(t *testing.T) {
 		if req.Header.Get("x-ss-stub") != strings.ToUpper(hex.EncodeToString(bh[:])) {
 			t.Fatal("stub not bound to transmitted gzip bytes")
 		}
-		if signingIV(signingIV(signingIV(0x20230928, sm3([]byte(req.URL.RawQuery))), bh[:]), le32(uint32(now.Unix())))&15 != 12 {
+		// V5 accepts variants 5 and 12 since the variant-5 port
+		// (f13_v5.go); the ticket search stops at the first supported one.
+		if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, sm3([]byte(req.URL.RawQuery))), bh[:]), le32(uint32(now.Unix()))) & 15) {
 			t.Fatal("wrong digest branch")
 		}
 		zr, err := gzip.NewReader(bytes.NewReader(body))

@@ -151,7 +151,7 @@ func signedMobileAPIRequest(ctx context.Context, method, api string, params url.
 		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
 		query := strings.ReplaceAll(q.Encode(), "+", "%20")
 		qh := sm3([]byte(query))
-		if signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts))&15 != 12 {
+		if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
 			continue
 		}
 		req, err := http.NewRequestWithContext(ctx, method, api+"?"+query, bytes.NewReader(body))

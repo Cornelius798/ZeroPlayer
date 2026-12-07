@@ -338,6 +338,16 @@ func hashF13(q, body []byte, ts uint32) []byte {
 
 func hashF13Profile(q, body []byte, ts uint32, v5 bool) []byte {
 	iv := signingIV(signingIV(signingIV(0x20230928, q), body), le32(ts))
+	if v5 && iv&15 == 5 {
+		// Variant 5 (MD5-style head + SDK tail, f13_v5.go). Variant 12
+		// keeps the existing SHA-style path below, byte-for-byte.
+		var qh [32]byte
+		var bh [16]byte
+		copy(qh[:], q)
+		copy(bh[:], body)
+		head := f13V5HeadMD5(qh, bh, ts)
+		return join(head[:], f13V5Tail(head))
+	}
 	index := ((iv & 15) * 171) >> 9
 	iv1 := []uint32{0xc4a78580, 0xb3c0fd39, 0xc58c5686, 0xc9aa3ba7, 0xf5a7adf2, 0x963c2ed1}[index]
 	if v5 {

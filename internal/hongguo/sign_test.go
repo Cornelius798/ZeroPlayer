@@ -857,7 +857,7 @@ func TestResolvePlayCurrentMobileProtocol(t *testing.T) {
 		}
 		ts, _ := strconv.ParseUint(req.Header.Get("x-khronos"), 10, 32)
 		qh := sm3([]byte(req.URL.RawQuery))
-		if signingIV(signingIV(signingIV(0x20230928, qh), digest[:]), le32(uint32(ts)))&15 != 12 {
+		if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), digest[:]), le32(uint32(ts))) & 15) {
 			t.Error("unsupported v5 branch")
 		}
 		if req.URL.Query().Has("ts") {
@@ -1031,8 +1031,8 @@ func TestResolvePlayV5VideoTabRecovery(t *testing.T) {
 			}
 			ts, _ := strconv.ParseUint(req.Header.Get("x-khronos"), 10, 32)
 			bh := md5.Sum(nil)
-			if signingIV(signingIV(signingIV(0x20230928, sm3([]byte(req.URL.RawQuery))), bh[:]), le32(uint32(ts)))&15 != 12 {
-				t.Error("GET digest must sign MD5(empty) with v5 branch 12")
+			if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, sm3([]byte(req.URL.RawQuery))), bh[:]), le32(uint32(ts))) & 15) {
+				t.Error("GET digest must sign MD5(empty) with a supported v5 branch (5 or 12)")
 			}
 			vid := q.Get("video_id")
 			if vid != "123" && vid != "456" {
@@ -1157,7 +1157,7 @@ func TestV5VideoTabSigningEmptyBody(t *testing.T) {
 		}
 		bh := md5.Sum(nil)
 		qh := sm3([]byte(req.URL.RawQuery))
-		if signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(uint32(now.Unix())))&15 != 12 {
+		if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(uint32(now.Unix()))) & 15) {
 			t.Fatalf("rotation %d signs wrong empty body", n)
 		}
 		constant := func() uint32 { return 0x12345678 }

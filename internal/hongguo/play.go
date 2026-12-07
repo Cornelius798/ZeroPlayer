@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -358,20 +359,20 @@ func tryFallbackPlaybackRoutes(ctx context.Context, payload []byte, vid string) 
 			var req *http.Request
 			req, err = signedMobileRequestURL(ctx, mobileVideoAPI, mobileVideoPayloadForAPI(vid, mobileVideoAPI), dev, time.Now())
 			if err == nil {
-				body, err = doJSON(req)
+				body, err = doJSONRoute(req, "v5_player")
 			}
 		case "v5":
 			api := pb.AppAPIBase + "/novel/player/multi_video_model/v1/"
 			var req *http.Request
 			req, err = signedMobileRequestURL(ctx, api, mobileVideoPayloadForAPI(vid, api), dev, time.Now())
 			if err == nil {
-				body, err = doJSON(req)
+				body, err = doJSONRoute(req, "v5")
 			}
 		case "legacy":
 			var req *http.Request
 			req, err = signedRequest(ctx, pb.AppAPIBase+"/novel/player/multi_video_model/v1/", payload, dev, time.Now())
 			if err == nil {
-				body, err = doJSON(req)
+				body, err = doJSONRoute(req, "legacy")
 			}
 		}
 		if err == nil {
@@ -439,7 +440,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 		if err != nil {
 			return nil, err
 		}
-		body, err := fullMobileJSON(req)
+		body, err := fullMobileJSONRoute(req, "video_model_v5")
 		if err == nil {
 			dev.singleVideoModel = true
 			recordRouteSuccess("video_model_v5")
@@ -476,7 +477,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			if err != nil {
 				return nil, err
 			}
-			body, err = fullMobileJSON(req)
+			body, err = fullMobileJSONRoute(req, "v5_full")
 			if err == nil {
 				dev.fullPlayback = true
 				recordRouteSuccess("v5_full")
@@ -488,7 +489,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			if err != nil {
 				return nil, err
 			}
-			body, err = doJSON(req)
+			body, err = doJSONRoute(req, "v5_tab")
 			if err == nil {
 				dev.fullPlayback = false
 				recordRouteSuccess("v5_tab")
@@ -500,7 +501,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			if err != nil {
 				return nil, err
 			}
-			body, err = doJSON(req)
+			body, err = doJSONRoute(req, "v5_post")
 			if err == nil {
 				dev.fullPlayback = false
 				if tabVID != "" {
@@ -512,7 +513,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 				// The model route may be unavailable while the registered identity
 				// still works on video_tab. Keep the deadline and exact episode.
 				if treq, terr := signedMobileTabRequestHost(ctx, tabVID, tabHost, dev, time.Now()); terr == nil {
-					body, err = doJSON(treq)
+					body, err = doJSONRoute(treq, "v5_tab")
 					if err == nil {
 						dev.fullPlayback = false
 						// Same identity succeeded on video_tab: cool down v5_post so
@@ -542,7 +543,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			var req *http.Request
 			req, err = signedFullMobileRequest(ctx, payload, dev, time.Now())
 			if err == nil {
-				body, err = fullMobileJSON(req)
+				body, err = fullMobileJSONRoute(req, "v5_full")
 			}
 			if err == nil {
 				dev.fullPlayback = true
@@ -555,7 +556,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			}
 			if errors.Is(err, errEmpty) && allowSingle && !preferSingle {
 				if sreq, serr := signedSingleVideoModelRequest(ctx, tabVID, dev, time.Now()); serr == nil {
-					if sbody, sdoErr := fullMobileJSON(sreq); sdoErr == nil {
+					if sbody, sdoErr := fullMobileJSONRoute(sreq, "video_model_v5"); sdoErr == nil {
 						dev.singleVideoModel = true
 						playbackDevice = dev
 						recordRouteSuccess("video_model_v5")
@@ -582,7 +583,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			}
 			if errors.Is(err, errEmpty) && allowSingle && !preferSingle {
 				if sreq, serr := signedSingleVideoModelRequest(ctx, tabVID, dev, time.Now()); serr == nil {
-					if sbody, sdoErr := fullMobileJSON(sreq); sdoErr == nil {
+					if sbody, sdoErr := fullMobileJSONRoute(sreq, "video_model_v5"); sdoErr == nil {
 						dev.singleVideoModel = true
 						playbackDevice = dev
 						recordRouteSuccess("video_model_v5")
@@ -709,10 +710,18 @@ func ResolvePlay(ctx context.Context, vid string, maxPx int) (*PlayInfo, error) 
 func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// Attempts recorded by the playback routes (route, path, status, body
+	// length, logid, timing) are attached to an empty-response error below,
+	// so the next signing failure carries its own diagnostics.
+	ctx, rec := withAttemptRecorder(ctx)
 	prof := activeProfile()
 	pb := prof.raw.Playback
 	model, err := loadVideoModel(ctx, vid)
 	if err != nil {
+		err = withPlaybackDiagnostics(err, rec)
+		if _, ok := err.(*gatewayError); ok {
+			log.Printf("hongguo: playback empty response vid=%s %s", vid, err)
+		}
 		return nil, fmt.Errorf("取源失败：%w", err)
 	}
 	rows := model.rows()

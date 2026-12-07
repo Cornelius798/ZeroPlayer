@@ -92,7 +92,7 @@ func signedFullMobileRequest(ctx context.Context, payload []byte, dev *device, n
 		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
 		query = strings.ReplaceAll(q.Encode(), "+", "%20")
 		qh = sm3([]byte(query))
-		if signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts))&15 == 12 {
+		if f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
 			break
 		}
 		if n == 1023 {
@@ -188,6 +188,15 @@ func fullMobileGorgon(query string, body []byte, ts uint32, nonce uint16) string
 }
 
 func fullMobileJSON(req *http.Request) ([]byte, error) {
+	return fullMobileJSONRoute(req, "")
+}
+
+// fullMobileJSONRoute is fullMobileJSON for one named playback route: it
+// performs the request and records the gateway's response (status, body
+// length, logid, timing) into the recorder attached to req's context.
+// Diagnostics only; the request, decryption and error behaviour are
+// unchanged.
+func fullMobileJSONRoute(req *http.Request, route string) ([]byte, error) {
 	client := *httpClient
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -197,16 +206,21 @@ func fullMobileJSON(req *http.Request) ([]byte, error) {
 		if errors.As(err, &u) {
 			err = u.Err
 		}
+		recordPlaybackAttempt(req.Context(), route, req, nil, 0)
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return readJSONResponse(res)
+		body, rerr := readJSONResponse(res)
+		recordPlaybackAttempt(req.Context(), route, req, res, len(body))
+		return body, rerr
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
 	if err != nil {
+		recordPlaybackAttempt(req.Context(), route, req, res, 0)
 		return nil, err
 	}
+	recordPlaybackAttempt(req.Context(), route, req, res, len(body))
 	if err := req.Context().Err(); err != nil {
 		return nil, err
 	}
@@ -252,7 +266,7 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
 		query = strings.ReplaceAll(q.Encode(), "+", "%20")
 		qh = sm3([]byte(query))
-		if signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts))&15 == 12 {
+		if f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
 			break
 		}
 		if n == 1023 {
