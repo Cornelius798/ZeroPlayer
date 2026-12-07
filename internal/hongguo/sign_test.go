@@ -99,6 +99,11 @@ func TestSM3(t *testing.T) {
 // Reference outputs from hongguo-drama's app-source.js using fixed time,
 // process identity and random numbers; these cover all six branch-0 variants
 // and all four Medusa substitution tables. No Node runtime is needed by tests.
+// NOTE (2026-12-07, v1.0.8): Gorgon/Medusa expectations were regenerated for
+// clean-device signing (medusa field-10 flags all zero, field-21 369); the
+// original upstream vectors encoded the old flags {0x40,0x01} / field-21 312
+// that the service has rejected with empty 200s since 2026-12-02. Helios/F13
+// expectations are unchanged from the upstream vectors.
 func TestSigningReferenceVectors(t *testing.T) {
 	b, err := os.ReadFile("testdata/signing.json")
 	if err != nil {

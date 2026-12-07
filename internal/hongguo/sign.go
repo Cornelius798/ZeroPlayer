@@ -156,7 +156,7 @@ func signingChecksum(data []byte) uint32 {
 func xGorgon(query string, body []byte, ts uint32, random uint16) string {
 	qh, bh := md5.Sum([]byte(query)), signingBodyHash(body)
 	data := join(qh[:4], bh[:4], make([]byte, 4), le32(67503104), be32(ts))
-	key := []byte{0x4a, 0x40, 0x16, byte(random >> 8), 0x47, 0x6c, 1, byte(random)}
+	key := []byte{0x4a, 0, 0x16, byte(random >> 8), 0x47, 0x6c, 0, byte(random)}
 	var s [256]byte
 	for i := range s {
 		s[i] = byte(i)
@@ -179,7 +179,7 @@ func xGorgon(query string, body []byte, ts uint32, random uint16) string {
 		next := data[(i+1)%len(data)]
 		data[i] = ^(bits.Reverse8(next^bits.RotateLeft8(v, 4)) ^ 20)
 	}
-	return hex.EncodeToString(join([]byte{0x84, 4, byte(random), byte(random >> 8), 0x40, 1}, data))
+	return hex.EncodeToString(join([]byte{0x84, 4, byte(random), byte(random >> 8), 0, 0}, data))
 }
 
 func helios(ts, random uint32) string {
@@ -272,13 +272,13 @@ func buildMedusa(query string, body []byte, ts uint32, dev *device, nonce string
 	envPID := int(uint64(nextRandom())*2000>>32) + 10001
 	env := proto(sf(1, envLaunch), sf(2, 146331399), sf(3, 146331396), sf(5, 7), sf(6, "v04.06.04.03-bugfix"), sf(7, envPID), sf(12, deviceProto(dev.DeviceID, nonce, started)), sf(13, proto(sf(1, ts), sf(2, -2), sf(4, 200))), sf(14, versionName))
 	queryHash := sm3(join([]byte(query), bh[:], []byte("none")))
-	message := proto(sf(1, unhex("f7e85ffad7d7dc3bd62ac87057cf6118")), sf(2, 3), sf(3, messageRand), sf(4, "8662"), sf(5, dev.DeviceID), sf(6, "1588093228"), sf(7, versionName), sf(8, "v04.06.04-ml-android"), sf(9, 67503104), sf(10, unhex("4001000000000000")), sf(12, ts), sf(13, f13), sf(14, qh[:6]), sf(15, nested), sf(16, nonce), sf(17, ts), sf(19, queryHash), sf(20, "none"), sf(21, 312), sf(23, env), sf(24, `{"cmr":16777216,"cmr2":16777216,"un_h":1879194040,"vpn":0,"kd":0,"fkd":3672518972,"pd":-1872573247,"dyn":"","do":0,"tk":true}`))
+	message := proto(sf(1, unhex("f7e85ffad7d7dc3bd62ac87057cf6118")), sf(2, 3), sf(3, messageRand), sf(4, "8662"), sf(5, dev.DeviceID), sf(6, "1588093228"), sf(7, versionName), sf(8, "v04.06.04-ml-android"), sf(9, 67503104), sf(10, unhex("0000000000000000")), sf(12, ts), sf(13, f13), sf(14, qh[:6]), sf(15, nested), sf(16, nonce), sf(17, ts), sf(19, queryHash), sf(20, "none"), sf(21, 369), sf(23, env), sf(24, `{"cmr":16777216,"cmr2":16777216,"un_h":1879194040,"vpn":0,"kd":0,"fkd":3672518972,"pd":-1872573247,"dyn":"","do":0,"tk":true}`))
 	random := nextRandom()
 	signKey := unhex("8ebdfa3806ecc5cee79423e6029ed82540bc2218bb7eaef71cb691f7aa8aa2f5")
 	hash := sm3(join(signKey, le32(random), signKey))
 	d1 := (random >> 16) & 255
 	seed := le32(^((d1<<11 | random>>24) ^ (d1 >> 5) ^ d1))
-	transformed := join(unhex("4001000000000000"), xmxor(message, hash))
+	transformed := join(unhex("0000000000000000"), xmxor(message, hash))
 	for i, j := 0, len(transformed)-1; i < j; i, j = i+1, j-1 {
 		transformed[i], transformed[j] = transformed[j], transformed[i]
 	}

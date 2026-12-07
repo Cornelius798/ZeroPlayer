@@ -129,7 +129,9 @@ func TestFullMobileProfileBindsFinalBytes(t *testing.T) {
 
 func TestFullMobileWireInteroperability(t *testing.T) {
 	// Independent Python Gorgon implementation, hongguo-drama b20413b.
-	if got := fullMobileGorgon("aid=8662&device_id=1234567890123456789", []byte("synthetic-body"), 1800000000, 0x1234); got != "84043412040564fb66647bde5c047a094448ddbb30b7e2e92729" {
+	// NOTE (2026-12-07, v1.0.8): expected vector regenerated for clean-device
+	// flags {0,0} (was {4,5} in the upstream vector); the rest is unchanged.
+	if got := fullMobileGorgon("aid=8662&device_id=1234567890123456789", []byte("synthetic-body"), 1800000000, 0x1234); got != "840434120000503edc95d982e7786cd2d0002a67db49baf76237" {
 		t.Fatalf("wire vector differs: %s", got)
 	}
 	// Hash-verified official SDK digest core, synthetic selector-12 inputs.

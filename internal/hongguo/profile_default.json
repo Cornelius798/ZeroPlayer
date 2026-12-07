@@ -5,7 +5,7 @@
   "max_app_version": "",
   "issued_at": "2026-12-02T09:00:00Z",
   "playback": {
-    "route_order": ["v5_post", "v5_tab", "v5_full", "openhongguo"],
+    "route_order": ["v5_post", "v5_tab", "v5_full"],
     "app_api_base": "https://api5-normal-sinfonlineb.fqnovel.com",
     "single_video_api": "https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_model/v1/",
     "preload_video_api": "https://reading.snssdk.com/novel/player/multi_video_model/preload/v1",
@@ -32,8 +32,8 @@
       "sdk_version": "v04.10.03-ml-android",
       "sdk_code": 67764992,
       "env_version": "v04.10.03.04-bugfix",
-      "full_field21_status": 312,
-      "mobile_field21_status": 312,
+      "full_field21_status": 369,
+      "mobile_field21_status": 369,
       "full_state_json": "{\"cmr\":16777216,\"cmr2\":16777216,\"vpn\":0,\"kd\":0,\"dyn\":\"\",\"do\":0,\"tk\":false}",
       "mobile_state_json": "{\"cmr\":16777216,\"cmr2\":16777216,\"un_h\":11,\"vpn\":0,\"kd\":0,\"dyn\":\"\",\"do\":1,\"tk\":true}"
     },

@@ -602,27 +602,8 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 	defer cancel()
 	prof := activeProfile()
 	pb := prof.raw.Playback
-	activeRoutes := selectActiveRoutes(pb.RouteOrder)
-	ohgAllowed := routeInList(activeRoutes, "openhongguo") && isOpenhongguoBackupEnabled()
-	ohgFirst := len(activeRoutes) > 0 && activeRoutes[0] == "openhongguo" && ohgAllowed
-	if ohgFirst {
-		if info, err := resolvePlayViaOpenhongguo(ctx, vid, maxPx); err == nil {
-			recordRouteSuccess("openhongguo")
-			return info, nil
-		} else {
-			recordRouteEmpty("openhongguo")
-		}
-	}
 	model, err := loadVideoModel(ctx, vid)
 	if err != nil {
-		if !ohgFirst && errors.Is(err, errEmpty) && ctx.Err() == nil && ohgAllowed {
-			if backup, backupErr := resolvePlayViaOpenhongguo(ctx, vid, maxPx); backupErr == nil {
-				recordRouteSuccess("openhongguo")
-				return backup, nil
-			} else {
-				recordRouteEmpty("openhongguo")
-			}
-		}
 		return nil, fmt.Errorf("取源失败：%w", err)
 	}
 	rows := model.rows()
