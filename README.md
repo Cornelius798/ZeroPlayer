@@ -68,11 +68,6 @@ bun run build   # 打包到 build/
 
 基于 [MyGo](https://github.com/egoist/mygo) 构建：界面全部是原生 UI，只有视频画面在 WebView 中播放。
 
-## 相关项目
-
-- [smovie](https://github.com/ZainCheung/smovie) —— 上游，ZeroPlayer 从它 fork 出来
-- [jackotom/hongguo-drama](https://github.com/jackotom/hongguo-drama) —— 同类红果桌面客户端（Electron，三源：红果、喜番、河马）
-
 ## 许可证
 
 [GPL-3.0](LICENSE)
