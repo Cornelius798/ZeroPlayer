@@ -232,11 +232,37 @@ func (a *aesV3) block(value []byte) []byte {
 // the given IV, and the keystream bits are written back into the
 // source. The returned bytes are the last byte of the generated
 // keystream followed by the ciphertext.
+//
+// The repack walks bit planes: plane 0 is the wire/compact mapping;
+// plane p takes bit (wire[j]+p)%8 of source byte j for output bit
+// compact[j]. Messages of 248 bytes or more are sealed by plane 0
+// alone, exactly as before. Shorter messages continue into planes
+// 1..7, so they seal instead of panicking on source[0:248] —
+// previously a packed message under 248 bytes crashed here. (THL's
+// short-message seal follows the same rule; its 8-plane table is
+// reproduced exactly by this formula for the V5 tables.)
 func (a *aesV3) encrypt(source, iv []byte) []byte {
+	// invCompact[d] is the source byte whose compact value is d.
+	var invCompact [8]uint
+	for j, c := range a.compact {
+		invCompact[c] = uint(j)
+	}
+	// Extract 31 bytes through the planes, in plane order. A message
+	// under 32 bytes cannot fill all 31 bytes; the remainder of plain
+	// stays zero (only plain[31]=1 is set below), and embed stops when
+	// the planes run out — the function stays total either way.
 	var plain [32]byte
-	for i := 0; i < 31; i++ {
-		for j := 0; j < 8; j++ {
-			plain[i] |= ((source[i*8+j] >> a.wire[j]) & 1) << a.compact[j]
+	words := len(source) / 8
+	n := 0
+	for p := 0; p < 8 && n < 31; p++ {
+		for w := 0; w < words && n < 31; w++ {
+			var v byte
+			for d := 0; d < 8; d++ {
+				j := invCompact[d]
+				v |= ((source[w*8+int(j)] >> ((a.wire[j] + uint(p)) & 7)) & 1) << uint(d)
+			}
+			plain[n] = v
+			n++
 		}
 	}
 	plain[31] = 1
@@ -251,10 +277,16 @@ func (a *aesV3) encrypt(source, iv []byte) []byte {
 		key = append(key, previous...)
 	}
 	out := append([]byte(nil), source...)
-	for i := 0; i < 31; i++ {
-		for j := 0; j < 8; j++ {
-			at := i*8 + j
-			out[at] = out[at] & ^(byte(1)<<a.wire[j]) | ((key[i]>>a.compact[j])&1)<<a.wire[j]
+	n = 0
+	for p := 0; p < 8 && n < 31; p++ {
+		for w := 0; w < words && n < 31; w++ {
+			for d := 0; d < 8; d++ {
+				j := invCompact[d]
+				at := w*8 + int(j)
+				bit := (a.wire[j] + uint(p)) & 7
+				out[at] = out[at] & ^(byte(1)<<bit) | ((key[n]>>uint(d))&1)<<bit
+			}
+			n++
 		}
 	}
 	return append([]byte{key[len(key)-1]}, out...)
