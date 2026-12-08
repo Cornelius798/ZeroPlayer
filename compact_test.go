@@ -213,6 +213,27 @@ func TestCompactSnapArm(t *testing.T) {
 	a.compactSnapTimer.Stop()
 }
 
+// The episode panel inside compact mode stays in compact mode: it
+// covers most of a portrait window and caps at 360 on a wide one,
+// always leaving a sliver of the video showing.
+func TestCompactEpisodePanelWidth(t *testing.T) {
+	cases := []struct {
+		windowW float32
+		want    float32
+	}{
+		{420, 360}, // portrait compact window: capped
+		{747, 360}, // landscape compact window: capped
+		{300, 252}, // narrower window: window minus 48
+		{240, 224}, // minimum-ish window: still leaves video showing
+		{0, 360},   // unknown width: the cap
+	}
+	for _, c := range cases {
+		if got := compactEpisodePanelWidth(c.windowW); got != c.want {
+			t.Errorf("compactEpisodePanelWidth(%v) = %v, want %v", c.windowW, got, c.want)
+		}
+	}
+}
+
 // The compact window opens at a sensible size for the video's shape:
 // the short side is compactShortSide, portrait or landscape alike.
 func TestCompactEntrySize(t *testing.T) {

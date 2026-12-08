@@ -182,6 +182,7 @@ func (a *app) setCompactMode(on bool) {
 		}
 		a.win.SetMinimumSize(compactMinContentWidth, compactMinContentHeight)
 		a.win.SetAlwaysOnTop(true)
+		a.compactEpisodes = false
 		a.compactMode = true
 		w, h := compactEntrySize(a.compactAspect())
 		if w > 0 && h > 0 {
@@ -191,6 +192,7 @@ func (a *app) setCompactMode(on bool) {
 		a.tellPlayer("smovie.compact", true)
 	} else {
 		a.compactMode = false
+		a.compactEpisodes = false
 		if a.compactSnapTimer != nil {
 			a.compactSnapTimer.Stop()
 		}
@@ -266,14 +268,40 @@ func (a *app) compactSnapNow(gen int) {
 	a.fitCompactToVideo()
 }
 
+// compactEpisodePanelWidth is how wide the episode panel inside
+// compact mode is for a window width: most of a portrait window,
+// capped at 360, and never so wide it leaves less than a sliver of
+// the video showing. Zero window width falls back to the cap.
+func compactEpisodePanelWidth(windowW float32) float32 {
+	if windowW <= 0 {
+		return 360
+	}
+	w := windowW - 48
+	if w > 360 {
+		w = 360
+	}
+	if w < 200 {
+		w = windowW - 16
+		if w < 160 {
+			w = 160
+		}
+	}
+	return w
+}
+
 // compactPlayer is the player alone, filling the main window in
 // compact mode, with a slim title bar floating over it: the drag
 // handle, a back button, and the window controls. Escape, P or the
-// back button leaves compact mode; the video keeps click-to-play,
+// back button closes the episode panel first when it is open, and
+// only then leaves compact mode; the video keeps click-to-play,
 // and the window's own close button does the same through the close
 // guard.
 func (a *app) compactPlayer(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyP) {
+		if a.compactEpisodes {
+			a.compactEpisodes = false
+			return
+		}
 		a.setCompactMode(false)
 		return
 	}
@@ -283,12 +311,53 @@ func (a *app) compactPlayer(c *ui.Context) {
 			a.player.Focus()
 		}
 	}
-	_, h := c.Size()
+	w, h := c.Size()
 	ui.Box(c).Fill().Background(rgba(0, 0, 0, 255)).Children(func() {
 		ui.Row(c).Fill().Children(func() {
 			ui.WebView(c, a.player).Grow(1).MinWidth(0).Height(h).Background(rgba(0, 0, 0, 255))
 		})
+		if a.compactEpisodes {
+			a.compactEpisodePanel(c, w, h)
+		}
 		a.compactTitleBar(c)
+	})
+}
+
+// compactEpisodePanel is the episode list as an overlay inside
+// compact mode, on the right of the player: the same list as the
+// watch page's, with its series tab, so picking an episode plays
+// it without leaving compact mode. It overlays instead of pushing
+// the video aside, because pushing would change the window's
+// aspect ratio; the window keeps following the video. It is drawn
+// before the title bar, so the title bar stays on top of it.
+func (a *app) compactEpisodePanel(c *ui.Context, w, h float32) {
+	s := a.series
+	if a.detail != nil {
+		s = &a.detail.Series
+	}
+	if s == nil {
+		return
+	}
+	panelW := compactEpisodePanelWidth(w)
+	inner := panelW - 24
+	gridH := h - 200
+	if gridH < 160 {
+		gridH = 160
+	}
+	ui.Column(c.Key("compact-episodes-panel")).Absolute().Top(0).Right(0).Width(panelW).Height(h).
+		Background(colorBG).Border(1, rgba(255, 255, 255, 34)).
+		Padding(navHeight+8, 12, 12, 12).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "选集").FontSize(16).FontWeight(700)
+			ui.Spacer(c)
+			x := ui.ButtonBase(c.Key("compact-episodes-close")).Size(32, 32).Radius(16).Center().Label("关闭选集").Tooltip("关闭选集")
+			x.Background(withAlpha(colorWhite, uint8(30*b2f(x.Hovered()))))
+			x.Children(func() { ui.Icon(c, iconClose).Size(18, 18).TextColor(colorWhite) })
+			if x.Clicked() {
+				a.compactEpisodes = false
+			}
+		})
+		a.episodePanel(c, *s, inner, gridH)
 	})
 }
 
@@ -306,18 +375,25 @@ func (a *app) compactTitleBar(c *ui.Context) {
 		back.Background(withAlpha(colorWhite, uint8(30*b2f(back.Hovered()))))
 		back.Children(func() { ui.Icon(c, iconBack).Size(18, 18).TextColor(colorWhite) })
 		if back.Clicked() {
-			a.setCompactMode(false)
+			if a.compactEpisodes {
+				a.compactEpisodes = false
+			} else {
+				a.setCompactMode(false)
+			}
 		}
-		// Episode selection lives on the watch page, so this leaves
-		// compact mode and shows it there: picking an episode plays
-		// it, and the panel opens on the episode list, not the series
-		// tab.
+		// Episode selection stays inside compact mode: this opens
+		// the episode panel over the player instead of leaving for
+		// the watch page's list. Opening it shows the episode list,
+		// not the series tab; picking an episode plays it in
+		// compact mode and the panel closes.
 		eps := ui.ButtonBase(c.Key("compact-episodes")).Size(32, 32).Radius(16).Center().Label("选集").Tooltip("选集")
-		eps.Background(withAlpha(colorWhite, uint8(30*b2f(eps.Hovered()))))
+		eps.Background(withAlpha(colorWhite, uint8(30*b2f(eps.Hovered())+40*b2f(a.compactEpisodes))))
 		eps.Children(func() { ui.Icon(c, iconFilm).Size(18, 18).TextColor(colorWhite) })
 		if eps.Clicked() {
-			a.panelSeasons = false
-			a.setCompactMode(false)
+			if !a.compactEpisodes {
+				a.panelSeasons = false
+			}
+			a.compactEpisodes = !a.compactEpisodes
 		}
 		ui.Spacer(c)
 		if a.showsCustomWindowControls() {

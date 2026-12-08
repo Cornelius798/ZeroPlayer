@@ -135,7 +135,12 @@ type app struct {
 	// compactSavedBounds and compactSavedOnTop are the window to
 	// restore when it leaves; compactSaved says the bounds were
 	// saved (a fullscreen or maximized window has none to save).
-	compactMode        bool
+	compactMode bool
+	// compactEpisodes shows the episode list as a panel inside
+	// compact mode, over the player, instead of leaving compact
+	// mode for the watch page's list: picking an episode plays it
+	// right there and the panel closes.
+	compactEpisodes    bool
 	compactSaved       bool
 	compactSavedBounds mygo.Rectangle
 	compactSavedOnTop  bool
