@@ -44,7 +44,11 @@ jobs:
         include:
           # MyGo needs no cgo: Ubuntu cross-compiles Windows, NSIS makes the installers.
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
-          # No macOS: we have no Mac and no signing/notarization secrets.
+          # macOS builds on a Mac runner and signs ad hoc (mygo.config.ts has
+          # no signing identity): no certificate or notarization secrets
+          # needed. The .dmg is unsigned for Gatekeeper: first launch needs
+          # right-click > Open (or Open Anyway in System Settings).
+          - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
           - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
     steps:
       - uses: actions/checkout@v7

@@ -12,7 +12,7 @@
 流媒体式的浏览体验 · 无缝连播 · 官方弹幕
 
 [![Release](https://img.shields.io/github/v/release/Cornelius798/ZeroPlayer?color=e50914)](https://github.com/Cornelius798/ZeroPlayer/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#安装)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#安装)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
@@ -43,6 +43,7 @@
 | 平台 | 安装包 |
 | --- | --- |
 | Windows（x64 / ARM64） | `ZeroPlayer-setup-*.exe`（安装包） / `ZeroPlayer-portable-*.zip`（便携版，解压即用） |
+| macOS（Apple 芯片 / Intel） | `.dmg`，临时签名、未公证：第一次打开右键点“打开”，或去系统设置 → 隐私与安全性点“仍要打开” |
 | Linux（x64 / ARM64） | `.deb` 或 `.tar.gz` |
 
 ## 快捷键
@@ -66,6 +67,11 @@ bun run build   # 打包到 build/
 ```
 
 基于 [MyGo](https://github.com/egoist/mygo) 构建：界面全部是原生 UI，只有视频画面在 WebView 中播放。
+
+## 相关项目
+
+- [smovie](https://github.com/ZainCheung/smovie) —— 上游，ZeroPlayer 从它 fork 出来
+- [jackotom/hongguo-drama](https://github.com/jackotom/hongguo-drama) —— 同类红果桌面客户端（Electron，三源：红果、喜番、河马）
 
 ## 许可证
 

@@ -22,13 +22,14 @@ export default defineConfig({
   },
   // macOS: the Icon Composer document (open it in Icon Composer to edit),
   // compiled with Xcode 26+; without it the build falls back to icon.png.
+  // No signing identity here: MyGo defaults to ad-hoc signing ("-"), which
+  // is all an Apple Silicon Mac needs to run the app. It is not a Developer
+  // ID signature and is not notarized, so Gatekeeper asks once on first
+  // launch (right-click > Open, or System Settings > Privacy & Security >
+  // Open Anyway). The upstream's Developer ID identity must never be reused:
+  // its private key is not ours. A paid Apple Developer account is the only
+  // way to ship a signed-and-notarized Mac build.
   macos: {
     icon: "icon/AppIcon.icon",
-    // Without these, Gatekeeper refuses the app on other Macs. The keychain
-    // is CI's, and on a Mac the login keychain holds the "notary" profile:
-    // `xcrun notarytool store-credentials notary`. If a Mac holds two
-    // certificates of this name, name one with `bun run build -- -sign <SHA-1>`.
-    signingIdentity: "Developer ID Application: yuanyuan yu (W74WTW3479)",
-    notarize: { keychainProfile: "notary", keychain: process.env.NOTARY_KEYCHAIN },
   },
 });
