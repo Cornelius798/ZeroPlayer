@@ -188,11 +188,11 @@ func (a *app) episodeTile(c *ui.Context, i int, width float32) {
 	})
 	if ep.Clicked() && !cur {
 		// Picking from the compact panel plays in compact mode:
-		// the panel closes so the video is fully visible again.
-		// Picking from the watch page or the full-screen panel
-		// leaves those lists open, as before.
+		// the panel closes and the window shrinks back, so the
+		// video is alone again. Picking from the watch page or
+		// the full-screen panel leaves those lists open, as before.
 		if a.compactEpisodes {
-			a.compactEpisodes = false
+			a.setCompactEpisodes(false)
 		}
 		a.play(i)
 	}

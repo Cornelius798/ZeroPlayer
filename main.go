@@ -137,10 +137,13 @@ type app struct {
 	// saved (a fullscreen or maximized window has none to save).
 	compactMode bool
 	// compactEpisodes shows the episode list as a panel inside
-	// compact mode, over the player, instead of leaving compact
+	// compact mode, beside the player, instead of leaving compact
 	// mode for the watch page's list: picking an episode plays it
-	// right there and the panel closes.
+	// right there and the panel closes. compactPanelW is the
+	// panel's width while it is open, fixed when it opens so the
+	// window widening and the aspect snap agree on it.
 	compactEpisodes    bool
+	compactPanelW      float32
 	compactSaved       bool
 	compactSavedBounds mygo.Rectangle
 	compactSavedOnTop  bool

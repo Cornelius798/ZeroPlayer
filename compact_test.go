@@ -234,6 +234,30 @@ func TestCompactEpisodePanelWidth(t *testing.T) {
 	}
 }
 
+// With the episode panel open, the compact window's target size is
+// the video snapped to its aspect ratio plus the panel's width: the
+// panel never squeezes the video.
+func TestCompactTargetContentSize(t *testing.T) {
+	cases := []struct {
+		videoW, videoH int
+		aspect         float64
+		panelW         int
+		wantW, wantH   int
+	}{
+		{420, 747, 9.0 / 16.0, 360, 780, 747},  // portrait video plus panel
+		{747, 420, 16.0 / 9.0, 360, 1107, 420}, // landscape video plus panel
+		{420, 747, 9.0 / 16.0, 0, 420, 747},    // panel closed: unchanged
+		{360, 640, 9.0 / 16.0, 360, 720, 640},  // narrower video plus panel
+		{0, 640, 9.0 / 16.0, 360, 0, 0},
+		{420, 747, 0, 360, 0, 0},
+	}
+	for _, c := range cases {
+		if gotW, gotH := compactTargetContentSize(c.videoW, c.videoH, c.aspect, c.panelW); gotW != c.wantW || gotH != c.wantH {
+			t.Errorf("compactTargetContentSize(%d, %d, %v, %d) = %dx%d, want %dx%d", c.videoW, c.videoH, c.aspect, c.panelW, gotW, gotH, c.wantW, c.wantH)
+		}
+	}
+}
+
 // The compact window opens at a sensible size for the video's shape:
 // the short side is compactShortSide, portrait or landscape alike.
 func TestCompactEntrySize(t *testing.T) {
