@@ -139,6 +139,7 @@ func (a *app) view(c *ui.Context) {
 		})
 		a.navBar(c, st.Y)
 		a.detailsDialog(c)
+		a.updateDialog(c)
 	})
 	a.syncSettings()
 	if a.pendingToast != "" {

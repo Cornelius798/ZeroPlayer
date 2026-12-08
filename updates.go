@@ -95,6 +95,71 @@ func (a *app) useUpdates() {
 	}
 }
 
+// offerUpdate records an available update and shows our own update
+// dialog for it, unless the user already said not now to this version
+// in this run.
+func (a *app) offerUpdate(up *appUpdate) {
+	a.pendingUpdate = up
+	if up.Version != "" {
+		a.newVersion = up.Version
+	}
+	if a.updateDismissedFor != up.Version {
+		a.updatePrompt = true
+	}
+}
+
+// updateDialog asks about a newer release on the main UI: update now,
+// or not for this run. It replaces the updater plugin's own window,
+// which stays disabled, and the subtle top-bar button stays as well.
+func (a *app) updateDialog(c *ui.Context) {
+	if !a.updatePrompt || a.pendingUpdate == nil || a.updateDownloading {
+		return
+	}
+	ver := a.pendingUpdate.Version
+	if ver == "" {
+		ver = a.newVersion
+	}
+	w, h := c.Size()
+	pw := min(w-80, 440)
+	ui.DialogBase(c.Key("update"), &a.updatePrompt, func(backdrop, panel ui.Element) {
+		backdrop.Background(rgba(0, 0, 0, 175))
+		panel.Width(pw).MaxHeight(h-48).Radius(12).Clip().Background(rgba(24, 24, 24, 255)).
+			Shadow(0, 24, 70, 0, rgba(0, 0, 0, 200)).Label("发现新版本")
+		ui.Column(c).Padding(24, 28).Gap(18).Children(func() {
+			msg := "有新版本可用，更新会在后台下载，下载完重启应用生效。"
+			if ver != "" {
+				msg = "发现新版本 " + ver + "，" + msg
+			}
+			ui.Text(c, msg).FontSize(14).LineHeight(1.6)
+			ui.Row(c).Gap(12).Justify(ui.End).Children(func() {
+				later := ui.ButtonBase(c.Key("update-later")).Padding(8, 18).Radius(8).Label("暂时不更新")
+				later.Background(rgba(255, 255, 255, 18+22*b2f(later.Hovered())))
+				later.Children(func() {
+					ui.Text(c, "暂时不更新").FontSize(14).FontWeight(600)
+				})
+				if later.Clicked() {
+					a.updatePrompt = false
+					a.updateDismissedFor = ver
+				}
+				now := ui.ButtonBase(c.Key("update-now")).Padding(8, 18).Radius(8).Label("立即更新")
+				now.Background(map[bool]ui.Color{true: rgba(244, 6, 18, 255), false: colorRed}[now.Hovered()])
+				now.Children(func() {
+					ui.Text(c, "立即更新").FontSize(14).FontWeight(700).TextColor(colorWhite)
+				})
+				if now.Clicked() {
+					a.updatePrompt = false
+					a.startUpdateInstall()
+				}
+			})
+		})
+	})
+	// Closed by any path — a button, the backdrop, Esc — it is not
+	// asked again in this run.
+	if !a.updatePrompt {
+		a.updateDismissedFor = ver
+	}
+}
+
 // watchUpdates keeps what the settings page shows of the updater. It runs
 // on the main thread, once the window exists.
 func (a *app) watchUpdates() {
@@ -130,11 +195,37 @@ func (a *app) checkForUpdateOnLaunch() {
 		if err != nil || up == nil {
 			return
 		}
+		apply := func() { a.offerUpdate(up) }
+		if win != nil {
+			win.Update(apply)
+		} else {
+			apply()
+		}
+	}()
+}
+
+// checkForUpdateManually checks for a newer release when the user asks
+// from settings, and shows our own update dialog when one is found —
+// the updater plugin's own window stays out of it.
+func (a *app) checkForUpdateManually() {
+	if !updaterEnabled() {
+		return
+	}
+	win := a.win
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		up, err := checkAppUpdate(ctx)
 		apply := func() {
-			a.pendingUpdate = up
-			if up.Version != "" {
-				a.newVersion = up.Version
+			if err != nil {
+				a.pendingToast = "检查更新失败，请稍后重试"
+				return
 			}
+			if up == nil {
+				a.pendingToast = "已经是最新版本"
+				return
+			}
+			a.offerUpdate(up)
 		}
 		if win != nil {
 			win.Update(apply)
@@ -363,7 +454,7 @@ func (a *app) aboutRows(c *ui.Context) {
 	}
 	settingRow(c, "红果短剧", detail, func() {
 		if a.updates && ui.Button(c.Key("check-updates"), "检查更新").Clicked() {
-			updater.CheckForUpdates()
+			a.checkForUpdateManually()
 		}
 	})
 }

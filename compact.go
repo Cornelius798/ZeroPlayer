@@ -308,6 +308,17 @@ func (a *app) compactTitleBar(c *ui.Context) {
 		if back.Clicked() {
 			a.setCompactMode(false)
 		}
+		// Episode selection lives on the watch page, so this leaves
+		// compact mode and shows it there: picking an episode plays
+		// it, and the panel opens on the episode list, not the series
+		// tab.
+		eps := ui.ButtonBase(c.Key("compact-episodes")).Size(32, 32).Radius(16).Center().Label("选集").Tooltip("选集")
+		eps.Background(withAlpha(colorWhite, uint8(30*b2f(eps.Hovered()))))
+		eps.Children(func() { ui.Icon(c, iconFilm).Size(18, 18).TextColor(colorWhite) })
+		if eps.Clicked() {
+			a.panelSeasons = false
+			a.setCompactMode(false)
+		}
 		ui.Spacer(c)
 		if a.showsCustomWindowControls() {
 			a.navWindowControls(c)

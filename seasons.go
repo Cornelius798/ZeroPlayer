@@ -58,13 +58,16 @@ func (a *app) loadSeasons(album string, seed hongguo.Series, l *loaded[[]hongguo
 				if l.value == nil {
 					l.err = err
 				}
-				return
+			} else {
+				show(v)
+				if len(v) >= known {
+					a.cacheSeasons(album, v)
+					a.seasonsLoaded(album, v)
+				}
 			}
-			show(v)
-			if len(v) >= known {
-				a.cacheSeasons(album, v)
-				a.seasonsLoaded(album, v)
-			}
+			// The seasons may have arrived after the episode that
+			// plays started: tell its next button now.
+			a.refreshPlayerNav(album)
 		})
 	}()
 }
@@ -174,6 +177,27 @@ func (a *app) nextSeason() (hongguo.Series, bool) {
 func (a *app) hasNextSeason() bool {
 	_, ok := a.nextSeason()
 	return ok
+}
+
+// refreshPlayerNav re-sends the episode that plays to the player page
+// once the seasons of album are known, so the next button learns there
+// is a next season: the episode's HasNextSeason was snapshotted when it
+// started, before the seasons had loaded, and nothing else re-sends it
+// — at the season's last episode there is no next episode to load, so
+// without this the next button stays hidden for the rest of the session
+// even though the seasons arrived long ago. The player page keeps the
+// episode whose media key matches, so this only refreshes its buttons.
+func (a *app) refreshPlayerNav(album string) {
+	if a.server == nil || a.detail == nil || a.detail.AlbumID != album ||
+		a.current < 0 || a.current >= len(a.detail.VIDs) {
+		return
+	}
+	if !a.hasNextSeason() {
+		return
+	}
+	info := a.episode(a.current, a.resumeAt(a.current))
+	a.server.setCurrent(info)
+	a.tellPlayer("smovie.load", info)
 }
 
 // albumOf is the collection the series that plays is a season of, with

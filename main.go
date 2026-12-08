@@ -162,7 +162,12 @@ type app struct {
 	pendingUpdate     *appUpdate
 	updateDownloading bool
 	updateProgress    float32
-	pendingToast      string
+	// updatePrompt shows our own update dialog for pendingUpdate, and
+	// updateDismissedFor is the version the user said not now to in
+	// this run, so it is not asked again until the next launch.
+	updatePrompt       bool
+	updateDismissedFor string
+	pendingToast       string
 
 	// Hot-updatable protocol policy status.
 	protocolStatus   hongguo.ProtocolStatus

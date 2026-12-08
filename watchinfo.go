@@ -50,8 +50,16 @@ func (a *app) watchHeader(c *ui.Context, s hongguo.Series) {
 			if a.current > 0 && pill(c, "prev", iconPrev, "上一集").Clicked() {
 				a.play(a.current - 1)
 			}
-			if a.current >= 0 && a.current+1 < n && pill(c, "next", iconNext, "下一集").Clicked() {
-				a.play(a.current + 1)
+			// At the season's last episode the button still shows when
+			// another season follows, and jumps to its first episode:
+			// it used to hide there, so the next season was only
+			// reachable from the episode list or the series tab.
+			if a.current >= 0 && (a.current+1 < n || a.hasNextSeason()) && pill(c, "next", iconNext, "下一集").Clicked() {
+				if a.current+1 < n {
+					a.play(a.current + 1)
+				} else if s, ok := a.nextSeason(); ok {
+					a.openAt(s, 0)
+				}
 			}
 		})
 	})
