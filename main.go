@@ -30,6 +30,15 @@ const (
 	mainMinHeight = 600
 )
 
+// libraryWidth and libraryHeight are the main (library) page's fixed
+// window size: the library page is non-resizable at this size, and
+// entering it — or launching the app — restores it. Resizing the
+// watch page or compact mode never changes it.
+const (
+	libraryWidth  = 1280
+	libraryHeight = 820
+)
+
 // feed is a list of series loaded page by page.
 type feed struct {
 	items      []hongguo.Series
@@ -105,6 +114,20 @@ type app struct {
 	autoNext  bool
 	holdLock  bool
 	epRange   int // which block of 50 episodes the list shows
+
+	// The new-shell drawer beside the player on the watch page:
+	// drawerOpen shows it, drawerTab picks 选集/简介/评论/推荐，
+	// drawerInit remembers whether the default (open on a wide
+	// window) was decided for this series.
+	drawerOpen bool
+	drawerTab  int
+	drawerInit bool
+
+	// clearScreen is 清屏： the watch page shows only the picture —
+	// no top strip, no drawer — and the player page hides its own
+	// bar and danmaku. A click on the picture or Escape brings it
+	// back, as MyDouyin's setClear does.
+	clearScreen bool
 
 	// What the site tells of series and episodes, by ID, for the watch
 	// page; which comments it shows, and whether the description is open.
@@ -393,6 +416,7 @@ func (a *app) go_(page string) {
 		a.measureUsage()
 	}
 	a.page = page
+	a.applyPageWindow()
 }
 
 // watchOf returns the history of the series, if it was played.
@@ -428,6 +452,7 @@ func (a *app) openAt(s hongguo.Series, ep int) {
 		a.backTo = a.page
 	}
 	a.page = "watch"
+	a.applyPageWindow()
 	a.player.Focus() // the player takes the keys, as streaming apps' do
 	if a.series != nil && a.series.ID == s.ID {
 		if ep >= 0 && a.detail != nil && ep != a.current {
@@ -442,6 +467,7 @@ func (a *app) openAt(s hongguo.Series, ep int) {
 	a.series = &s
 	a.detail, a.detailErr = nil, ""
 	a.seriesTab, a.descOpen, a.panelSeasons = false, false, false
+	a.drawerInit = false // a new series re-decides the drawer default
 	a.current, a.job = -1, nil
 	a.epRange = start / epBlock
 	a.tellPlayer("smovie.pause", nil)
@@ -562,7 +588,7 @@ func (a *app) resumeAt(index int) float64 {
 // episode tells the player about the episode index, to play from start.
 func (a *app) episode(index int, start float64) episodeInfo {
 	vid := a.detail.VIDs[index]
-	return episodeInfo{VID: vid, Key: a.mediaKey(vid), SeriesID: a.detail.ID, Ep: index + 1, Total: len(a.detail.VIDs), Title: a.detail.Title, Poster: a.detail.Cover, Start: start, HoldLock: a.holdLock, AutoNext: a.autoNext, HasNextSeason: a.hasNextSeason()}
+	return episodeInfo{VID: vid, Key: a.mediaKey(vid), SeriesID: a.detail.ID, Ep: index + 1, Total: len(a.detail.VIDs), Title: a.detail.Title, Poster: a.detail.Cover, Start: start, HoldLock: a.holdLock, AutoNext: a.autoNext, HasNextSeason: a.hasNextSeason(), Quality: a.quality}
 }
 
 // tellPlayer calls a function of the player page with a JSON argument.
@@ -699,6 +725,136 @@ func (a *app) compact(to string) {
 	})
 }
 
+// clear is the player page's request for 清屏： "on", "off" or
+// "toggle". On, the watch page shows only the picture; off brings the
+// top strip and the drawer back. The player page hides its own bar
+// and danmaku itself, and drives the exit too (a click on the picture
+// or Escape), so this only keeps the Go side in step with it.
+func (a *app) clear(to string) {
+	if a.win == nil {
+		return
+	}
+	a.win.Update(func() {
+		switch to {
+		case "on":
+			a.setClearScreen(true)
+		case "off":
+			a.setClearScreen(false)
+		case "toggle":
+			a.setClearScreen(!a.clearScreen)
+		}
+		a.win.Invalidate()
+	})
+}
+
+// setClearScreen leaves or enters 清屏， keeping the player page in
+// step. It runs on the main thread: the player page calls it through
+// clear(), the app's own Escape key through watchPage. The window
+// never changes size — 清屏 only hides the chrome, it does not
+// re-fit.
+func (a *app) setClearScreen(on bool) {
+	if on == a.clearScreen {
+		return
+	}
+	a.clearScreen = on
+	a.tellPlayer("smovie.clear", on)
+}
+
+// pageWindowAction is what entering the current page does to the
+// window, decided by pageWindowRules. Compact mode never passes
+// through here — it owns the window itself. Pure, so it is
+// unit-testable; applyPageWindow carries it out.
+type pageWindowAction struct {
+	resizable      bool // the watch page is resizable, the library is not
+	enforceLibrary bool // a library page: fixed 1280×820
+}
+
+func pageWindowRules(cur string) pageWindowAction {
+	return pageWindowAction{resizable: cur == "watch", enforceLibrary: cur != "watch"}
+}
+
+// libraryBounds is the fixed library window: 1280×820, centred on
+// the window's current position — the centre stays where it was,
+// only the size is forced.
+func libraryBounds(b mygo.Rectangle) mygo.Rectangle {
+	cx, cy := b.X+b.Width/2, b.Y+b.Height/2
+	return mygo.Rectangle{X: cx - libraryWidth/2, Y: cy - libraryHeight/2, Width: libraryWidth, Height: libraryHeight}
+}
+
+// applyPageWindow enforces the per-page window rules for the
+// current page: the library page is fixed at 1280×820 and
+// non-resizable, so resizing the watch page never changes it; the
+// watch page is resizable and enters at the current window size —
+// coming from the fixed library page that is 1280×820 — and no
+// size is remembered anywhere for it, so every entry is the
+// original size and the user drags it bigger if he wants. Compact
+// mode owns the window itself and is never touched here. A
+// maximized, fullscreen or minimized window keeps its state — no
+// size is forced there (the resizable flag still follows the page,
+// so un-maximizing lands on the right rules; the OnUnmaximize
+// hook re-applies them then).
+func (a *app) applyPageWindow() {
+	if a.win == nil || a.compactMode {
+		return
+	}
+	act := pageWindowRules(a.page)
+	windowed := !a.win.IsMaximized() && !a.win.IsFullScreen() && !a.win.IsMinimized()
+	a.win.SetResizable(act.resizable)
+	if !windowed {
+		return
+	}
+	if act.enforceLibrary {
+		a.win.SetBounds(libraryBounds(a.win.Bounds()))
+	}
+}
+
+// openDrawerTab is the player page's request to open the drawer on a tab:
+// "episodes", "info", "comments" or "rec" — the 评论/选集 chips in the
+// bottom bar. Asking for the tab it already shows closes it, as the
+// drawer's own toggle does.
+func (a *app) openDrawerTab(tab string) {
+	if a.win == nil {
+		return
+	}
+	if a.compactMode {
+		// Compact mode has no watch drawer: the bottom 选集 chip
+		// toggles the compact side episode panel instead; the other
+		// tabs have no UI here (the 评论 chip is hidden in compact
+		// mode), so they do nothing. The watch drawer's state is
+		// left alone — it is still there when compact mode exits.
+		if tab == "episodes" {
+			a.win.Update(func() {
+				if !a.compactEpisodes {
+					a.panelSeasons = false
+				}
+				a.setCompactEpisodes(!a.compactEpisodes)
+				a.win.Invalidate()
+			})
+		}
+		return
+	}
+	a.win.Update(func() {
+		var t int
+		switch tab {
+		case "comments":
+			t = drawerComments
+		case "info":
+			t = drawerInfo
+		case "rec":
+			t = drawerRecommended
+		default:
+			t = drawerEpisodes
+		}
+		if a.drawerOpen && a.drawerTab == t {
+			a.drawerOpen = false
+		} else {
+			a.drawerOpen = true
+			a.drawerTab = t
+		}
+		a.win.Invalidate()
+	})
+}
+
 // setFullPanel opens or closes the panel beside the player in full screen.
 func (a *app) setFullPanel(on bool) {
 	if on && !a.playerFull || on == a.fullPanel {
@@ -750,28 +906,6 @@ func (a *app) isCurrent(vid string) bool {
 	return a.detail != nil && a.current >= 0 && a.current < len(a.detail.VIDs) && a.detail.VIDs[a.current] == vid
 }
 
-// aspect is the width over the height of the episode that plays, 16:9
-// until known.
-func (a *app) aspect() float32 {
-	if a.detail == nil || a.current < 0 || a.current >= len(a.detail.VIDs) {
-		return 16.0 / 9
-	}
-	vid := a.detail.VIDs[a.current]
-	if r, ok := a.aspects[vid]; ok {
-		return r
-	}
-	if w, h := a.lib.size(a.mediaKey(vid)); w > 0 && h > 0 {
-		return float32(w) / float32(h)
-	}
-	// Episodes of a series share a shape: use another's.
-	for _, v := range a.detail.VIDs {
-		if r, ok := a.aspects[v]; ok {
-			return r
-		}
-	}
-	return 16.0 / 9
-}
-
 // onReady, when set, runs once the window and the player exist.
 var onReady func(*app)
 
@@ -794,7 +928,7 @@ func main() {
 		},
 	})
 	a = newApp()
-	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact})
+	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -822,33 +956,47 @@ func main() {
 		win := a.win
 		win.SetWindowButtonsTheme(mygo.ThemeDark)
 		win.OnMaximize(func() { win.Invalidate() })
-		win.OnUnmaximize(func() { win.Invalidate() })
+		win.OnUnmaximize(func() {
+			// Un-maximizing lands on the page's rules: a library
+			// page goes back to its fixed size (a maximized watch
+			// page keeps the size it had).
+			a.applyPageWindow()
+			win.Invalidate()
+		})
 		win.OnEnterFullScreen(func() { win.Invalidate() })
 		// In compact mode, a resize snaps the window back to the
 		// video's aspect ratio, so it never letterboxes. The snap
 		// waits for the drag to settle: snapping on every resize
 		// event fights the drag and tears the video, worst from a
-		// bottom corner, which only grows the content area.
+		// bottom corner, which only grows the content area. The
+		// watch page remembers no size — every entry is the
+		// original size — so a resize there is just the user's
+		// drag; the library page is fixed and never records one.
 		win.OnResize(func() {
-			if !a.compactMode {
+			if a.compactMode {
+				if a.compactResizing {
+					// This resize is the one the snap asked for.
+					a.compactResizing = false
+					return
+				}
+				a.armCompactSnap()
 				return
 			}
-			if a.compactResizing {
-				// This resize is the one the snap asked for.
-				a.compactResizing = false
-				return
-			}
-			a.armCompactSnap()
 		})
 		// In compact mode, closing the window returns to the full UI
 		// instead of quitting — the standalone page's close guard.
 		win.OnClose(func(e *mygo.CloseEvent) {
-			if !a.compactMode {
+			if a.compactMode {
+				e.PreventDefault()
+				a.setCompactMode(false)
 				return
 			}
-			e.PreventDefault()
-			a.setCompactMode(false)
 		})
+		// The app opens on the library page, at its fixed size,
+		// whatever the saved window state holds — it may be a
+		// watch-page size from the last session (or a kill, which
+		// runs no close hook). See applyPageWindow.
+		a.applyPageWindow()
 		// Leaving full screen by the system's means, such as F11, leaves the player's too.
 		win.OnLeaveFullScreen(func() {
 			win.Update(func() {

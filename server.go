@@ -40,6 +40,10 @@ type episodeInfo struct {
 	// HasNextSeason is whether another season follows this one: the
 	// next button and the end of the last episode then go on to it.
 	HasNextSeason bool `json:"hasNextSeason,omitempty"`
+	// Quality is the resolution cap the app plays at, px the shorter
+	// side; 0 is automatic — the quality menu's first entry, shown
+	// there as 智能， never the bar button's label.
+	Quality int `json:"quality,omitempty"`
 }
 
 // playerEvents is what the player page tells the app.
@@ -58,6 +62,12 @@ type playerEvents struct {
 	// compact asks for compact (standalone-player) mode: "on", "off" or
 	// "toggle".
 	compact func(to string)
+	// clear asks for 清屏： "on", "off" or "toggle" — only the picture,
+	// no top strip, drawer or player bar, until a click or Escape.
+	clear func(to string)
+	// drawer asks for the drawer on a tab: "episodes", "info",
+	// "comments" or "rec" — the 评论/选集 chips in the bottom bar.
+	drawer func(tab string)
 }
 
 // mediaServer serves the player page and the decrypted episodes to the
@@ -209,7 +219,27 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 	mux.HandleFunc("POST /compact", func(w http.ResponseWriter, r *http.Request) {
 		switch to := r.URL.Query().Get("to"); to {
 		case "on", "off", "toggle":
-			s.events.compact(to)
+			if s.events.compact != nil {
+				s.events.compact(to)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /clear", func(w http.ResponseWriter, r *http.Request) {
+		switch to := r.URL.Query().Get("to"); to {
+		case "on", "off", "toggle":
+			if s.events.clear != nil {
+				s.events.clear(to)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /drawer", func(w http.ResponseWriter, r *http.Request) {
+		switch tab := r.URL.Query().Get("tab"); tab {
+		case "episodes", "info", "comments", "rec":
+			if s.events.drawer != nil {
+				s.events.drawer(tab)
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -447,7 +477,7 @@ body.active .side{opacity:1;pointer-events:auto}
 .side:active{transform:scale(.94)}
 .side span{font-size:10px;opacity:.9}
 .side[hidden]{display:none}
-#nextbtn[hidden]{display:none}
+#prevbtn[hidden],#nextbtn[hidden],#clearbtn[hidden],#cmbtn[hidden]{display:none}
 #prev{left:12px} #next{right:12px}
 .center{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
   background:rgba(0,0,0,.6);text-align:center;padding:24px}
@@ -475,7 +505,6 @@ body.nodm #dm{display:none}
 #dm span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;line-height:1;will-change:transform;
   text-shadow:0 0 1px #000,0 0 1px #000,0 1px 2px rgba(0,0,0,.8);opacity:.92}
 #dm span b{font-weight:400;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;padding:0 .05em;text-shadow:none}
-.dm-off,body.nodm .dm-on{display:none} body.nodm .dm-off{display:block}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 16px;border-radius:10px;background:rgba(0,0,0,.75);
   font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none}
 #toast.show{opacity:1}
@@ -519,7 +548,9 @@ svg{display:block}
 #vol:hover .track,#vol .track.drag{width:72px;margin:0 8px 0 2px;overflow:visible}
 #vol .knob{width:12px;height:12px;margin:-6px 0 0 -6px}
 #spd{width:auto;min-width:44px;padding:0 8px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
-#q,#nextbtn{width:auto;min-width:44px;padding:0 10px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+#q,#dmb,#clearbtn,#cmbtn,#epbtn{width:auto;min-width:44px;padding:0 10px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+body.nodm #dmb{opacity:.45}
+.cb.on{background:rgba(255,255,255,.18)}
 #q sup{font-size:9px;font-weight:800;margin-left:1px;color:#ff5a62;vertical-align:5px}
 .menu{position:absolute;bottom:46px;right:0;display:none;flex-direction:column;padding:6px;border-radius:14px;min-width:112px;
   background:rgba(36,36,38,.86);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);
@@ -545,7 +576,25 @@ svg{display:block}
 body.full.hostfs #ftitle:not(:empty){display:block}
 body.full.active #ftitle{opacity:1;pointer-events:auto}
 #ftitle:hover{background:rgba(64,64,66,.78)}
-@media (max-width:420px){ .time{display:none} }
+/* --- 清屏： only the picture, as MyDouyin's setClear: the bar, the side
+   buttons, the full-screen title and the danmaku all go, and the cursor
+   with them; a click on the picture or Escape brings them back. The
+   loading/error/ended centers stay — they are states, not chrome. --- */
+body.clear #bar,body.clear .side,body.clear #ftitle{display:none}
+body.clear #dm{display:none}
+body.clear{cursor:none}
+/* --- narrow stage: bar items give way in priority order, as MyDouyin's
+   hgBarItem does — prev/next first, then 选集， 评论， 弹幕， 倍速，
+   清晰度， 清屏， 精简模式； play, time, volume and full screen always
+   stay. The page is the stage, so its width is the stage's. --- */
+@media (max-width:760px){ #prevbtn,#nextbtn{display:none} }
+@media (max-width:680px){ #epbtn{display:none} }
+@media (max-width:620px){ #cmbtn{display:none} }
+@media (max-width:560px){ #dmb{display:none} }
+@media (max-width:500px){ #spdwrap{display:none} }
+@media (max-width:450px){ #qwrap{display:none} }
+@media (max-width:400px){ #clearbtn{display:none} }
+@media (max-width:340px){ #compact{display:none} }
 </style></head>
 <body>
 <video id="v" controls playsinline preload="auto"></video>
@@ -569,18 +618,22 @@ body.full.active #ftitle{opacity:1;pointer-events:auto}
 <div id="bar">
   <div class="grp" id="bl">
     <button class="cb big" id="play" title="播放/暂停 (空格)"><svg viewBox="0 0 24 24" fill="currentColor" class="pl-play"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l12-7.2a1 1 0 0 0 0-1.72l-12-7.2A1 1 0 0 0 7 4.8z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pl-pause"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg></button>
-    <div id="vol"><button class="cb" id="mute" title="静音 (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="vo-on"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="vo-off"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6"/></svg></button>
-      <div class="track" id="volbar"><div class="rail"></div><div class="fill"></div><div class="knob"></div></div></div>
+    <button class="cb" id="prevbtn" title="上一集 (Shift+←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button class="cb" id="nextbtn" title="下一集 (Shift+→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
     <span class="time"><span id="tcur">0:00</span> / <span id="tdur">0:00</span></span>
+    <button class="cb" id="dmb" title="弹幕 (D)">弹</button>
   </div>
   <div id="seek"><div class="track" id="prog"><div class="rail"></div><div class="buf"></div><div class="fill"></div><div class="knob"></div><div class="tip"></div></div></div>
   <div class="grp" id="br">
-    <button class="cb" id="dmb" title="弹幕 (D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dm-on"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M6.5 9.5h6M9 13.5h8.5M6.5 13.5h.01M15.5 9.5h2"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dm-off"><rect x="2.5" y="4.5" width="19" height="15" rx="3" opacity=".55"/><path d="M6.5 9.5h6M9 13.5h8.5" opacity=".55"/><path d="m4 3 16 18"/></svg></button>
-    <div class="wrap"><button class="cb" id="q" title="清晰度">清晰度</button><div class="menu" id="qmenu"></div></div>
-    <div class="wrap"><button class="cb" id="spd" title="倍速 ([ / ])">1x</button><div class="menu" id="spdmenu"></div></div>
-    <button class="cb" id="nextbtn" title="下一集 (Shift+→)">下一集</button>
+    <button class="cb" id="clearbtn" title="清屏：只留画面（点画面或按 Esc 退出）">清屏</button>
+    <div class="wrap" id="qwrap"><button class="cb" id="q" title="清晰度">清晰度</button><div class="menu" id="qmenu"></div></div>
+    <div class="wrap" id="spdwrap"><button class="cb" id="spd" title="倍速 ([ / ])">1x</button><div class="menu" id="spdmenu"></div></div>
+    <div id="vol"><button class="cb" id="mute" title="静音 (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="vo-on"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="vo-off"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6"/></svg></button>
+      <div class="track" id="volbar"><div class="rail"></div><div class="fill"></div><div class="knob"></div></div></div>
     <button class="cb" id="compact" title="精简模式 (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="13" rx="2"/><rect x="12.5" y="11.5" width="6" height="4.5" rx="1" fill="currentColor" stroke="none"/></svg></button>
     <button class="cb" id="fs" title="全屏 (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fs-enter"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fs-exit"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></svg></button>
+    <button class="cb" id="cmbtn" title="评论">评论</button>
+    <button class="cb" id="epbtn" title="选集">选集</button>
   </div>
 </div>
 <div id="hold">2x 快进中 <i>▶▶</i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
@@ -596,6 +649,7 @@ let cur = null, token = 0, sent = false;
 let compactKey = () => {}; // the compact-mode button, once the controls exist
 let isCompact = false; // the window is in compact (standalone-player) mode
 let quals = [], switching = null; // the episode's resolutions; the quality being switched to
+let qAuto = true; // the quality mode is automatic (0)
 let lastReport = 0;
 // report tells the app where the episode is, for the history.
 function report(ended) {
@@ -617,7 +671,8 @@ const hasPrev = () => cur && cur.ep > 1;
 const hasNext = () => cur && (!cur.total || cur.ep < cur.total || cur.hasNextSeason);
 let refreshNav = function () {
   $('ftitle').textContent = cur ? (cur.title ? cur.title + '  ' : '') + '第 ' + cur.ep + ' 集' : '';
-  $('prev').hidden = !hasPrev(); $('next').hidden = !hasNext(); $('endnext').hidden = !hasNext(); $('nextbtn').hidden = !hasNext() || !isCompact;
+  $('prev').hidden = !hasPrev(); $('next').hidden = !hasNext(); $('endnext').hidden = !hasNext();
+  $('prevbtn').hidden = !hasPrev(); $('nextbtn').hidden = !hasNext();
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.setActionHandler('previoustrack', hasPrev() ? () => step('prev') : null);
@@ -636,6 +691,7 @@ function setMetadata(info) {
 }
 function load(info) {
   if (!info || !info.vid) return;
+  qAuto = !info.quality; // 0 is automatic
   info.key = info.key || info.vid;
   hold.lockable = !!info.holdLock;
   if (cur && cur.key === info.key && v.getAttribute('src')) { cur = info; refreshNav(); return; }
@@ -964,13 +1020,34 @@ function dmToggle() {
 document.body.classList.toggle('nodm', !dm.on);
 $('dmb').onclick = dmToggle;
 
+// --- 清屏： only the picture, as MyDouyin's setClear: the bar, the side
+// buttons, the full-screen title and the danmaku all go. A click on the
+// picture or Escape brings them back; a new episode does not wake them
+// while it is on, so auto-next stays picture-only until then.
+function setClearUI(on) {
+  document.body.classList.toggle('clear', !!on);
+  const b = $('clearbtn'); if (b) b.classList.toggle('on', !!on);
+}
+function exitClear() {
+  if (!document.body.classList.contains('clear')) return;
+  setClearUI(false); post('/clear?to=off'); toast('已退出清屏');
+}
+function toggleClear() {
+  if (document.body.classList.contains('clear')) { exitClear(); return; }
+  setClearUI(true); post('/clear?to=on'); toast('清屏：只留画面，点画面或按 Esc 退出');
+}
+
 window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
   fullScreen: on => document.body.classList.toggle('full', !!on),
   panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS,
-  // Compact mode: the button shows whether the window is compact, and the
-  // next-episode button only shows in compact mode (the regular UI has its
-  // own next-episode button below the player).
-  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; document.body.classList.toggle('compact', !!on); isCompact = !!on; refreshNav(); } };
+  clear: on => setClearUI(on),
+  // Compact mode: the button shows whether the window is compact. The
+  // 清屏 button hides while compact: the compact window is already
+  // only the picture, so there is nothing for it to clear. The 评论
+  // chip hides too — compact mode has no comments UI, and a dead
+  // button is worse than none; the 选集 chip stays and toggles the
+  // compact side episode panel instead (see openDrawerTab).
+  compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; document.body.classList.toggle('compact', !!on); isCompact = !!on; const cb = $('clearbtn'); if (cb) cb.hidden = !!on; const mb = $('cmbtn'); if (mb) mb.hidden = !!on; refreshNav(); } };
 
 // The title opens the panel, and keeps the controls while the pointer is on it.
 $('ftitle').onclick = () => post('/fullscreen?to=panel');
@@ -1017,7 +1094,7 @@ function endScreen() {
 onV('error', () => { if (v.getAttribute('src')) { unfreeze(); $('emsg').textContent = '视频无法解码，请重试'; show('error', true); } });
 onV('dblclick', e => { e.preventDefault(); toggleFS(); });
 
-$('prev').onclick = () => step('prev');
+$('prev').onclick = $('prevbtn').onclick = () => step('prev');
 $('next').onclick = $('endnext').onclick = $('nextbtn').onclick = () => step('next');
 $('replay').onclick = () => { v.currentTime = 0; v.play(); };
 $('retry').onclick = () => { show('error', false); if (cur) { post('/retry?v=' + cur.vid); const c = cur; cur = null; load(c); } };
@@ -1072,6 +1149,7 @@ function key(k, shift) {
   else if (k === 'f' || k === 'F') toggleFS();
   else if (k === 'p' || k === 'P') compactKey();
   else if (k === 'd' || k === 'D') dmToggle();
+  else if (k === 'Escape' && document.body.classList.contains('clear')) exitClear();
   else if (k === 'Escape' && HOST_FS) post('/fullscreen?to=off');
   else return false;
   wake(); return true;
@@ -1268,6 +1346,9 @@ function setupControls() {
   bar.addEventListener('dblclick', e => e.stopPropagation());
   $('play').onclick = togglePlay;
   $('fs').onclick = toggleFS;
+  $('clearbtn').onclick = toggleClear;
+  $('cmbtn').onclick = () => post('/drawer?tab=comments');
+  $('epbtn').onclick = () => post('/drawer?tab=episodes');
   // Compact mode: the app turns the main window into a standalone
   // player — the player alone, sized to the video.
   const toggleCompact = () => { if (cur && v.getAttribute('src')) post('/compact?to=toggle'); };
@@ -1295,7 +1376,8 @@ function setupControls() {
     f => hms(f * (v.duration || 0)));
   slider($('volbar'), f => { v.muted = false; v.volume = Math.round(f * 100) / 100; });
   // A click on the picture plays or pauses; a double click is full screen.
-  onV('click', () => { togglePlay(); });
+  // While 清屏 is on, the click only leaves it — the picture stays as is.
+  onV('click', () => { if (document.body.classList.contains('clear')) { exitClear(); return; } togglePlay(); });
   ['timeupdate', 'durationchange', 'progress', 'seeked', 'emptied', 'loadedmetadata'].forEach(e => onV(e, paintTime));
   onV('volumechange', paintVolume);
   onV('ratechange', paintSpeed);
@@ -1312,6 +1394,9 @@ const qlabel = px => px + 'P';
 // counts it.
 const playingPx = () => v.videoWidth ? Math.min(v.videoWidth, v.videoHeight) : 0;
 function paintQuality() {
+  // The button shows the definition that plays, as the first build
+  // did — automatic mode is the quality menu's first entry, not the
+  // button's label.
   const px = playingPx();
   $('q').innerHTML = px ? qlabel(px) + (px >= 720 ? '<sup>HD</sup>' : '') : '清晰度';
 }
@@ -1324,13 +1409,16 @@ function paintQMenu() {
   }
   quals.forEach((q, i) => {
     const b = document.createElement('button');
-    b.innerHTML = '<span class="lab">' + qlabel(q) + (q >= 1080 ? ' 超清' : q >= 720 ? ' 高清' : ' 标清') + '</span>';
-    b.classList.toggle('on', q === px);
+    const auto = i === 0; // the first entry is automatic, posted as q=0
+    b.innerHTML = '<span class="lab">' + (auto ? '智能' : qlabel(q)) + (auto ? '' : q >= 1080 ? ' 超清' : q >= 720 ? ' 高清' : ' 标清') + '</span>';
+    b.classList.toggle('on', auto ? qAuto : (!qAuto && q === px));
     b.onclick = () => {
       m.classList.remove('open');
-      if (!cur || q === px) return;
-      switching = {t: v.currentTime, label: qlabel(q)};
-      post('/quality?v=' + cur.vid + '&q=' + (i === 0 ? 0 : q) + '&t=' + v.currentTime.toFixed(1));
+      if (!cur || (q === px && auto === qAuto)) return;
+      qAuto = auto;
+      switching = {t: v.currentTime, label: auto ? '智能' : qlabel(q)};
+      post('/quality?v=' + cur.vid + '&q=' + (auto ? 0 : q) + '&t=' + v.currentTime.toFixed(1));
+      paintQuality();
     };
     m.appendChild(b);
   });

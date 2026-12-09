@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"smovie/internal/hongguo"
 )
 
 const epBlock = 50 // episodes per range of the list
@@ -25,16 +27,35 @@ var playerKeys = []struct {
 	{ui.Shift, ui.KeyLeft, "Shift+ArrowLeft"}, {ui.Shift, ui.KeyRight, "Shift+ArrowRight"},
 }
 
-// The watch page is laid out as video sites have it: the player at the
-// top of a main column, with the episode's title, the series' actions,
-// its description and the comments below; and beside it a column with
-// the episodes and the series to watch next, which goes under the
-// comments in a narrow window.
+// The watch page is MyDouyin's Hongguo player shell: the video fills a
+// stage on the left, a rounded drawer on the right holds the episodes,
+// the synopsis, the comments and the series to watch next, and a slim
+// top strip holds the back button, the title, search and the window
+// controls. The drawer always sits beside the video when open, at any
+// window width — it never covers it; the stage shrinks to make room
+// instead, so the whole picture stays visible, just smaller. The window
+// never changes size on this page: entering it leaves the window as it
+// is, and leaving it does the same. The video itself is the same web-view player page as
+// before; its bottom bar is MyDouyin's — play, prev/next episode, time,
+// danmaku, 清屏， quality (the definition that plays), speed, volume,
+// compact mode, full screen, 评论， 选集 — with items giving way in
+// priority order as the stage narrows. 清屏 leaves only the picture, as
+// MyDouyin's setClear does. Compact mode, full screen and the episode
+// prefetch behind it are unchanged.
 const (
-	watchPad  = 24
-	sideWidth = 400
-	watchGap  = 24
-	wideWatch = 1080 // the narrowest window with the side column
+	shellTopStripH  = 56   // MyDouyin's top bar height
+	shellDrawerW    = 340  // MyDouyin's drawer width
+	shellDrawerMinW = 1060 // MyDouyin's width at which the drawer opens by default
+	shellGap        = 16
+	shellPad        = 16
+)
+
+// drawerTab is which tab the drawer shows.
+const (
+	drawerEpisodes    = iota // 选集
+	drawerInfo               // 简介
+	drawerComments           // 评论
+	drawerRecommended        // 推荐
 )
 
 func (a *app) watchPage(c *ui.Context) {
@@ -56,33 +77,156 @@ func (a *app) watchPage(c *ui.Context) {
 		s = &a.detail.Series
 	}
 	w, h := c.Size()
-	wide := w >= wideWatch
-	mainW := w - 2*watchPad
-	if wide {
-		mainW -= sideWidth + watchGap
+	// Escape leaves 清屏 first, while the app's own UI has the
+	// keyboard; the player page does the same once it has it.
+	if a.clearScreen && c.Shortcut(0, ui.KeyEscape) {
+		a.setClearScreen(false)
 	}
-	// A 16:9 frame, as the site's videos are, short enough to leave the
-	// title in sight; a portrait episode stands in its middle.
-	playerH := min(mainW*9/16, max(h-navHeight-150, 300))
-
-	ui.Row(c).Padding(navHeight+8, watchPad, 48, watchPad).Gap(watchGap).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Width(mainW).Shrink(0).Gap(14).Children(func() {
-			ui.WebView(c, a.player).Width(mainW).Height(playerH).Radius(12).Background(rgba(0, 0, 0, 255)).
+	// 清屏： only the picture, as MyDouyin's setClear — no top strip,
+	// no drawer. The player page hides its own bar and danmaku; a
+	// click on the picture or Escape brings it all back.
+	if a.clearScreen {
+		ui.Box(c).Fill().Background(rgba(0, 0, 0, 255)).Children(func() {
+			ui.WebView(c, a.player).Width(w).Height(h).Background(rgba(0, 0, 0, 255)).
 				Children(func() { a.playerOverlay(c) })
-			a.watchHeader(c, *s)
-			if !wide {
-				a.episodePanel(c, *s, mainW, 0)
-			}
-			a.description(c, *s)
-			a.comments(c, *s)
-			if !wide {
-				a.recommended(c, *s, mainW)
+		})
+		return
+	}
+	// The drawer opens by default on a wide window, once per series.
+	if !a.drawerInit {
+		a.drawerOpen = w >= shellDrawerMinW
+		a.drawerInit = true
+	}
+	// The drawer always sits beside the video when open — never over
+	// it, at any window width. The stage shrinks to make room, so the
+	// video gets smaller while the drawer is open and grows back when
+	// it closes; that is the price of no auto-fit, and the whole
+	// picture stays visible instead of covered.
+	beside := a.drawerOpen
+	stageW := w - 2*shellPad
+	if beside {
+		stageW -= shellDrawerW + shellGap
+	}
+	stageH := h - shellTopStripH - shellPad
+	if stageW < 200 {
+		stageW = 200
+	}
+	if stageH < 200 {
+		stageH = 200
+	}
+	ui.Box(c).Fill().Background(colorBG).Children(func() {
+		ui.Column(c).Width(w).Height(h).Padding(0, shellPad, shellPad, shellPad).Children(func() {
+			a.watchTopStrip(c, *s, w)
+			ui.Row(c).Width(w - 2*shellPad).Height(stageH).Gap(shellGap).Children(func() {
+				// The stage: the video fills it, black behind it.
+				ui.Box(c.Key("stage")).Width(stageW).Height(stageH).Radius(12).Clip().Background(rgba(0, 0, 0, 255)).Children(func() {
+					ui.WebView(c, a.player).Width(stageW).Height(stageH).Background(rgba(0, 0, 0, 255)).
+						Children(func() { a.playerOverlay(c) })
+				})
+				if beside {
+					a.watchDrawer(c, shellDrawerW, stageH)
+				}
+			})
+		})
+	})
+}
+
+// watchTopStrip is the slim strip over the stage: the back button, the
+// episode's title, search, and the window controls — MyDouyin's player
+// top bar. There is no fit-video button and no auto-fit: the window
+// never changes size on this page. The 选集 toggle is gone — the
+// bottom bar's 选集 chip opens the same drawer.
+func (a *app) watchTopStrip(c *ui.Context, s hongguo.Series, w float32) {
+	bar := c.TitleBar()
+	strip := ui.Row(c).Width(w-2*shellPad).Height(shellTopStripH).AlignItems(ui.Center).Gap(12).
+		Padding(0, bar.Right+12, 0, bar.Left+12).DragWindow()
+	strip.Children(func() {
+		back := ui.ButtonBase(c.Key("back")).Size(32, 32).Radius(16).Center().Label("返回").Tooltip("返回")
+		back.Background(withAlpha(colorWhite, uint8(22+24*b2f(back.Hovered()))))
+		back.Children(func() { ui.Icon(c, iconBack).Size(18, 18).TextColor(colorWhite) })
+		if back.Clicked() {
+			a.go_(a.backTo)
+		}
+		ui.Text(c, a.episodeTitle(s)).Grow(1).MinWidth(0).FontSize(15).FontWeight(700).SingleLine()
+		search := ui.ButtonBase(c.Key("search")).Size(32, 32).Radius(16).Center().Label("搜索").Tooltip("搜索")
+		search.Background(withAlpha(colorWhite, uint8(22+24*b2f(search.Hovered()))))
+		search.Children(func() { ui.Icon(c, iconSearch).Size(18, 18).TextColor(colorWhite) })
+		if search.Clicked() {
+			a.go_("search")
+		}
+		if a.showsCustomWindowControls() {
+			a.navWindowControls(c)
+		}
+	})
+}
+
+// watchDrawer is the right drawer beside the stage — MyDouyin's Hongguo
+// player drawer: the series' title and the episode that plays, the
+// tabs 选集/简介/评论/推荐， and the tab's body.
+func (a *app) watchDrawer(c *ui.Context, width, height float32) {
+	s := a.series
+	if s == nil {
+		return
+	}
+	inner := width - 24
+	// Header (~36) + meta line (~16) + tab row (40) + gaps and padding.
+	bodyH := height - 128
+	if bodyH < 160 {
+		bodyH = 160
+	}
+	ui.Column(c.Key("watch-drawer")).Width(width).Height(height).Shrink(0).Radius(12).Clip().
+		Background(colorCard).Border(1, rgba(255, 255, 255, 34)).Padding(12).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, s.Title).FontSize(15).FontWeight(700).SingleLine()
+			})
+			a.listPill(c, *s)
+			x := ui.ButtonBase(c.Key("drawer-close")).Size(28, 28).Shrink(0).Radius(14).Center().Label("关闭").Tooltip("关闭")
+			x.Background(withAlpha(colorWhite, uint8(30*b2f(x.Hovered()))))
+			x.Children(func() { ui.Icon(c, iconClose).Size(16, 16).TextColor(colorWhite) })
+			if x.Clicked() {
+				a.drawerOpen = false
 			}
 		})
-		if wide {
-			ui.Column(c).Width(sideWidth).Shrink(0).Gap(20).Children(func() {
-				a.episodePanel(c, *s, sideWidth, 0)
-				a.recommended(c, *s, sideWidth)
+		if a.detail != nil && a.current >= 0 {
+			ui.Textf(c, "正在播放第 %d 集 · 共 %d 集", a.current+1, len(a.detail.VIDs)).FontSize(12).TextColor(colorMuted)
+		}
+		ui.Row(c).Gap(4).Height(40).AlignItems(ui.Center).Children(func() {
+			for i, label := range []string{"选集", "简介", "评论", "推荐"} {
+				tab := ui.ButtonBase(c.Key("dtab"+label)).Padding(8, 12).Radius(8).Label(label)
+				active := a.drawerTab == i
+				if active {
+					tab.Background(rgba(255, 255, 255, 26))
+				} else {
+					tab.Background(withAlpha(colorWhite, uint8(12*b2f(tab.Hovered()))))
+				}
+				tab.Children(func() {
+					ui.Text(c, label).FontSize(14).FontWeight(700).
+						TextColor(map[bool]ui.Color{true: colorWhite, false: colorMuted}[active])
+				})
+				if tab.Clicked() {
+					a.drawerTab = i
+				}
+			}
+		})
+		switch a.drawerTab {
+		case drawerEpisodes:
+			gridH := bodyH - 116
+			if gridH < 160 {
+				gridH = 160
+			}
+			a.episodePanel(c, *s, inner, gridH)
+		case drawerInfo:
+			ui.Scroll(c.Key("drawer-info")).Width(inner).Height(bodyH).Children(func() {
+				a.description(c, *s)
+			})
+		case drawerComments:
+			ui.Scroll(c.Key("drawer-comments")).Width(inner).Height(bodyH).Children(func() {
+				a.comments(c, *s)
+			})
+		case drawerRecommended:
+			ui.Scroll(c.Key("drawer-rec")).Width(inner).Height(bodyH).Children(func() {
+				a.recommended(c, *s, inner)
 			})
 		}
 	})

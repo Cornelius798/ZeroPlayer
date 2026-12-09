@@ -451,23 +451,82 @@ func (a *app) compactTitleBar(c *ui.Context) {
 				a.setCompactMode(false)
 			}
 		}
-		// Episode selection stays inside compact mode: this opens
-		// the episode panel beside the player instead of leaving
-		// for the watch page's list. Opening it shows the episode
+		// Episode selection stays inside compact mode, through the
+		// bottom bar's 选集 chip (see openDrawerTab): it opens the
+		// episode panel beside the player instead of leaving for
+		// the watch page's list. Opening it shows the episode
 		// list, not the series tab; picking an episode plays it in
-		// compact mode and the panel closes.
-		eps := ui.ButtonBase(c.Key("compact-episodes")).Size(32, 32).Radius(16).Center().Label("选集").Tooltip("选集")
-		eps.Background(withAlpha(colorWhite, uint8(30*b2f(eps.Hovered())+40*b2f(a.compactEpisodes))))
-		eps.Children(func() { ui.Icon(c, iconFilm).Size(18, 18).TextColor(colorWhite) })
-		if eps.Clicked() {
-			if !a.compactEpisodes {
-				a.panelSeasons = false
-			}
-			a.setCompactEpisodes(!a.compactEpisodes)
-		}
+		// compact mode and the panel closes. The old top-left
+		// 选集 button is gone — it duplicated the chip.
 		ui.Spacer(c)
 		if a.showsCustomWindowControls() {
-			a.navWindowControls(c)
+			a.compactWindowControls(c)
 		}
 	})
+}
+
+// compactWindowControls renders the minimize, maximize/restore and close
+// buttons for the compact title bar, in the same small round style as its
+// back button (32×32, radius 16) instead of the shared
+// navWindowControls' native-Windows 46×64 caption buttons, whose hover
+// paints a huge block over the video. Actions, tooltips and the
+// maximize/restore label switching are identical to the shared controls;
+// only the size and the hover paint differ. Compact mode only — the main
+// nav and the watch top strip keep the shared controls.
+func (a *app) compactWindowControls(c *ui.Context) {
+	ctl := a.windowControls()
+	maximized := ctl.isMaximized != nil && ctl.isMaximized()
+	ui.Row(c.Key("compact-win-controls")).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Box(c).Size(1, 18).Margin(0, 12, 0, 12).Background(rgba(255, 255, 255, 36))
+
+		minBtn := ui.ButtonBase(c.Key("compact-win-minimize")).Size(32, 32).Radius(16).Center().Shrink(0).Label("最小化").Tooltip("最小化")
+		compactWinControlBackground(minBtn, false)
+		minBtn.Children(func() {
+			ui.Icon(c, iconWinMinimize).Size(12, 12).TextColor(winControlForeground(minBtn))
+		})
+		if minBtn.Clicked() && ctl.minimize != nil {
+			ctl.minimize()
+		}
+
+		maxLabel := "最大化"
+		maxIcon := iconWinMaximize
+		if maximized {
+			maxLabel = "还原"
+			maxIcon = iconWinRestore
+		}
+		maxBtn := ui.ButtonBase(c.Key("compact-win-maximize")).Size(32, 32).Radius(16).Center().Shrink(0).Label(maxLabel).Tooltip(maxLabel).MaximizeButton()
+		compactWinControlBackground(maxBtn, false)
+		maxBtn.Children(func() {
+			ui.Icon(c, maxIcon).Size(12, 12).TextColor(winControlForeground(maxBtn))
+		})
+		if maxBtn.Clicked() && ctl.toggleMaximize != nil {
+			ctl.toggleMaximize()
+		}
+
+		closeBtn := ui.ButtonBase(c.Key("compact-win-close")).Size(32, 32).Radius(16).Center().Shrink(0).Label("关闭窗口").Tooltip("关闭")
+		compactWinControlBackground(closeBtn, true)
+		closeBtn.Children(func() {
+			ui.Icon(c, iconWinClose).Size(12, 12).TextColor(winControlForeground(closeBtn))
+		})
+		if closeBtn.Clicked() && ctl.close != nil {
+			ctl.close()
+		}
+	})
+}
+
+// compactWinControlBackground is winControlBackground for the compact
+// title bar's round buttons: the same white-alpha hover for minimize /
+// maximize and the same red for close, painted on the 32×32 circle
+// instead of the 46×64 caption rect.
+func compactWinControlBackground(btn ui.Element, isClose bool) {
+	switch {
+	case isClose && btn.Pressed():
+		btn.Background(rgba(196, 43, 28, 215))
+	case isClose && btn.Hovered():
+		btn.Background(rgba(196, 43, 28, 255))
+	case btn.Pressed():
+		btn.Background(rgba(255, 255, 255, 45))
+	case btn.Hovered():
+		btn.Background(rgba(255, 255, 255, 26))
+	}
 }

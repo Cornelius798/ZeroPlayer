@@ -117,27 +117,33 @@ func (a *app) view(c *ui.Context) {
 	}
 	st := a.scroll(a.page)
 	ui.Box(c).Fill().Children(func() {
-		ui.Scroll(c.Key(a.page)).Fill().TrackScroll(st).Children(func() {
-			switch a.page {
-			case "home":
-				a.homePage(c)
-			case "watch":
-				a.watchPage(c)
-			case "search":
-				a.searchPage(c)
-			case "history":
-				a.historyPage(c)
-			case "settings":
-				a.settingsPage(c)
-			case "mylist":
-				a.myListPage(c)
-			case "rank":
-				a.rankPage(c)
-			default:
-				a.categoryPage(c, a.page)
-			}
-		})
-		a.navBar(c, st.Y)
+		if a.page == "watch" {
+			// The new shell owns the watch page's layout — top strip,
+			// stage and drawer — so it takes no outer scroll and no
+			// nav bar over it, like MyDouyin's player page, which has
+			// its own back button, title and window controls.
+			a.watchPage(c)
+		} else {
+			ui.Scroll(c.Key(a.page)).Fill().TrackScroll(st).Children(func() {
+				switch a.page {
+				case "home":
+					a.homePage(c)
+				case "search":
+					a.searchPage(c)
+				case "history":
+					a.historyPage(c)
+				case "settings":
+					a.settingsPage(c)
+				case "mylist":
+					a.myListPage(c)
+				case "rank":
+					a.rankPage(c)
+				default:
+					a.categoryPage(c, a.page)
+				}
+			})
+			a.navBar(c, st.Y)
+		}
 		a.detailsDialog(c)
 		a.updateDialog(c)
 	})

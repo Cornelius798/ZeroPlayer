@@ -116,3 +116,77 @@ func TestNavBarWindowsCustomControlsLayoutAndActions(t *testing.T) {
 		t.Fatal("close button should hide in fullscreen")
 	}
 }
+
+// The compact title bar's window controls are small round buttons like
+// its back button (32×32), not the shared 46×64 caption buttons whose
+// hover paints a huge block over the video. The top-left 选集 button is
+// gone — the bottom bar's 选集 chip opens the same panel.
+func TestCompactTitleBarRoundWindowControls(t *testing.T) {
+	orig := useCustomWindowControls
+	useCustomWindowControls = func() bool { return true }
+	t.Cleanup(func() { useCustomWindowControls = orig })
+
+	a := newTestUIApp(t)
+	a.compactMode = true
+	var minClicks, maxClicks, closeClicks int
+	maximized := false
+	a.winCtl = &windowControls{
+		isMaximized:    func() bool { return maximized },
+		isFullScreen:   func() bool { return false },
+		minimize:       func() { minClicks++ },
+		toggleMaximize: func() { maxClicks++; maximized = !maximized },
+		close:          func() { closeClicks++ },
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.theme)
+		ui.Box(c).Fill().Children(func() {
+			a.compactTitleBar(c)
+		})
+	}, 900, 600)
+	tt.SetTitleBar(ui.TitleBar{Height: navHeight, Right: 0})
+	tt.Frame()
+
+	for _, label := range []string{"最小化", "最大化", "关闭窗口"} {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s button missing", label)
+		}
+		if rect.W != 32 || rect.H != 32 {
+			t.Fatalf("%s button should be 32x32, got %+v", label, rect)
+		}
+	}
+	if _, ok := tt.Find("选集"); ok {
+		t.Fatal("top-left 选集 button should be gone — the bottom bar's chip opens the panel")
+	}
+	if _, ok := tt.Find("返回主界面"); !ok {
+		t.Fatal("back button missing")
+	}
+	minRect, _ := tt.Find("最小化")
+	maxRect, _ := tt.Find("最大化")
+	closeRect, _ := tt.Find("关闭窗口")
+	if !(minRect.X+minRect.W <= maxRect.X && maxRect.X+maxRect.W <= closeRect.X) {
+		t.Fatalf("window control buttons overlap or out of order: min=%+v max=%+v close=%+v", minRect, maxRect, closeRect)
+	}
+
+	if err := tt.Click("最小化"); err != nil {
+		t.Fatalf("click minimize: %v", err)
+	}
+	if err := tt.Click("最大化"); err != nil {
+		t.Fatalf("click maximize: %v", err)
+	}
+	tt.Frame()
+	if minClicks != 1 || maxClicks != 1 || !maximized {
+		t.Fatalf("unexpected clicks/state: min=%d max=%d maximized=%v", minClicks, maxClicks, maximized)
+	}
+	if _, ok := tt.Find("还原"); !ok {
+		t.Fatal("restore button label should show while maximized")
+	}
+
+	if err := tt.Click("关闭窗口"); err != nil {
+		t.Fatalf("click close: %v", err)
+	}
+	if closeClicks != 1 {
+		t.Fatalf("expected 1 close click, got %d", closeClicks)
+	}
+}

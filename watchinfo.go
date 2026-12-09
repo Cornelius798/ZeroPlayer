@@ -25,46 +25,6 @@ func (a *app) currentVID() string {
 	return a.detail.VIDs[a.current]
 }
 
-// watchHeader is the episode's title, and below it the series, as video
-// sites show a channel, with its actions on the right.
-func (a *app) watchHeader(c *ui.Context, s hongguo.Series) {
-	ui.Text(c, a.episodeTitle(s)).FontSize(20).FontWeight(700).LineHeight(1.3).MaxLines(2).Selectable()
-	info := a.seriesInfo(s.ID).value
-	var ep *hongguo.EpisodeInfo
-	if vid := a.currentVID(); vid != "" {
-		ep = a.episodeInfo(s.ID, vid).value
-	}
-	ui.Row(c).Wrap().Justify(ui.SpaceBetween).AlignItems(ui.Center).GapX(16).GapY(10).Children(func() {
-		a.seriesLine(c, s, 280)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			if ep != nil && ep.Likes > 0 {
-				statPill(c, "likes", iconThumb, count(ep.Likes), "本集点赞")
-			}
-			if info != nil && info.Favorites > 0 {
-				statPill(c, "favs", iconStar, count(info.Favorites), "全剧收藏")
-			}
-			n := 0
-			if a.detail != nil {
-				n = len(a.detail.VIDs)
-			}
-			if a.current > 0 && pill(c, "prev", iconPrev, "上一集").Clicked() {
-				a.play(a.current - 1)
-			}
-			// At the season's last episode the button still shows when
-			// another season follows, and jumps to its first episode:
-			// it used to hide there, so the next season was only
-			// reachable from the episode list or the series tab.
-			if a.current >= 0 && (a.current+1 < n || a.hasNextSeason()) && pill(c, "next", iconNext, "下一集").Clicked() {
-				if a.current+1 < n {
-					a.play(a.current + 1)
-				} else if s, ok := a.nextSeason(); ok {
-					a.openAt(s, 0)
-				}
-			}
-		})
-	})
-}
-
 // episodeTitle is the series' title with the episode that plays.
 func (a *app) episodeTitle(s hongguo.Series) string {
 	if a.current < 0 {
@@ -91,26 +51,6 @@ func (a *app) seriesLine(c *ui.Context, s hongguo.Series, maxW float32) {
 			ui.Text(c, strings.Join(sub, " · ")).FontSize(12).TextColor(colorMuted).SingleLine()
 		})
 		a.listPill(c, s)
-	})
-}
-
-// pill is a round-ended button with an icon and a label.
-func pill(c *ui.Context, key string, ico *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(36).Padding(0, 16, 0, 12).Radius(18).Gap(6).AlignItems(ui.Center).Label(label)
-	b.Background(rgba(255, 255, 255, 26+20*b2f(b.Hovered())))
-	b.Children(func() {
-		ui.Icon(c, ico).Size(18, 18).TextColor(colorWhite)
-		ui.Text(c, label).FontSize(14).FontWeight(600).SingleLine()
-	})
-	return b
-}
-
-// statPill shows a number the site counts, as a pill that does nothing.
-func statPill(c *ui.Context, key string, ico *ui.SVG, value, tip string) {
-	ui.Row(c.Key(key)).Height(36).Padding(0, 16, 0, 12).Radius(18).Gap(6).AlignItems(ui.Center).
-		Background(colorPill).Tooltip(tip).Label(tip + " " + value).Children(func() {
-		ui.Icon(c, ico).Size(18, 18).TextColor(colorWhite)
-		ui.Text(c, value).FontSize(14).FontWeight(600).SingleLine()
 	})
 }
 
