@@ -18,7 +18,7 @@ export default defineConfig({
   // without it a build makes no update, and cannot update itself.
   updates: {
     publicKey: "B3wbK9niUmUdj0HIPXr06RouYQrOBNbArddVFM3FNcY=",
-    github: "Cornelius798/ZeroPlayer",
+    github: "mingforge/ZeroPlayer",
   },
   // macOS: the Icon Composer document (open it in Icon Composer to edit),
   // compiled with Xcode 26+; without it the build falls back to icon.png.

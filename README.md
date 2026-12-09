@@ -11,7 +11,7 @@
 
 流媒体式的浏览体验 · 无缝连播 · 官方弹幕
 
-[![Release](https://img.shields.io/github/v/release/Cornelius798/ZeroPlayer?color=e50914)](https://github.com/Cornelius798/ZeroPlayer/releases/latest)
+[![Release](https://img.shields.io/github/v/release/mingforge/ZeroPlayer?color=e50914)](https://github.com/mingforge/ZeroPlayer/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#安装)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
@@ -39,7 +39,7 @@
 
 ## 安装
 
-从 [Releases](https://github.com/Cornelius798/ZeroPlayer/releases/latest) 下载对应平台的安装包：
+从 [Releases](https://github.com/mingforge/ZeroPlayer/releases/latest) 下载对应平台的安装包：
 
 | 平台 | 安装包 |
 | --- | --- |

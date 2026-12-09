@@ -33,7 +33,7 @@ const (
 	// GitHub Releases. Clients fetch <url> and <url>.sig, verify Ed25519
 	// against the pinned public key, and validate all domain boundaries before
 	// activating the policy.
-	DefaultProtocolURL = "https://github.com/Cornelius798/ZeroPlayer/releases/download/protocol-latest/protocol-profile.json"
+	DefaultProtocolURL = "https://github.com/mingforge/ZeroPlayer/releases/download/protocol-latest/protocol-profile.json"
 )
 
 // DefaultProtocolPublicKey is the pinned Ed25519 public key (base64) used to
