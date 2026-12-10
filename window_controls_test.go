@@ -81,8 +81,11 @@ func TestNavBarWindowsCustomControlsLayoutAndActions(t *testing.T) {
 	if !(minRect.X+minRect.W <= maxRect.X && maxRect.X+maxRect.W <= closeRect.X) {
 		t.Fatalf("window control buttons overlap or out of order: min=%+v max=%+v close=%+v", minRect, maxRect, closeRect)
 	}
-	if closeRect.X+closeRect.W != 900 || closeRect.Y != 0 || closeRect.H != navHeight {
-		t.Fatalf("close button should sit flush at top-right: got %+v", closeRect)
+	// The round close button sits 7px from the right edge (not flush): the
+	// 32px circle is centred on the old 46px caption button's centre, so
+	// all three buttons keep the repo version's positions.
+	if closeRect.X+closeRect.W != 900-7 || closeRect.W != 32 || closeRect.H != 32 || closeRect.Y != (navHeight-32)/2 {
+		t.Fatalf("close button should be a 32x32 round button 7px from the right, centered in the nav bar: got %+v", closeRect)
 	}
 
 	if err := tt.Click("最小化"); err != nil {
@@ -118,9 +121,9 @@ func TestNavBarWindowsCustomControlsLayoutAndActions(t *testing.T) {
 }
 
 // The compact title bar's window controls are small round buttons like
-// its back button (32×32), not the shared 46×64 caption buttons whose
-// hover paints a huge block over the video. The top-left 选集 button is
-// gone — the bottom bar's 选集 chip opens the same panel.
+// its back button (32×32), the same style as the shared nav controls.
+// The top-left 选集 button is gone — the bottom bar's 选集 chip opens
+// the same panel.
 func TestCompactTitleBarRoundWindowControls(t *testing.T) {
 	orig := useCustomWindowControls
 	useCustomWindowControls = func() bool { return true }

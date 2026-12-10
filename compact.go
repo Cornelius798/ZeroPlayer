@@ -467,12 +467,10 @@ func (a *app) compactTitleBar(c *ui.Context) {
 
 // compactWindowControls renders the minimize, maximize/restore and close
 // buttons for the compact title bar, in the same small round style as its
-// back button (32×32, radius 16) instead of the shared
-// navWindowControls' native-Windows 46×64 caption buttons, whose hover
-// paints a huge block over the video. Actions, tooltips and the
-// maximize/restore label switching are identical to the shared controls;
-// only the size and the hover paint differ. Compact mode only — the main
-// nav and the watch top strip keep the shared controls.
+// back button and as the shared navWindowControls (32×32, radius 16).
+// Actions, tooltips and the maximize/restore label switching are identical
+// to the shared controls. Compact mode only — the main nav and the watch
+// top strip keep the shared controls.
 func (a *app) compactWindowControls(c *ui.Context) {
 	ctl := a.windowControls()
 	maximized := ctl.isMaximized != nil && ctl.isMaximized()

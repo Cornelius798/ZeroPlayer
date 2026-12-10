@@ -250,15 +250,25 @@ func (a *app) navBar(c *ui.Context, scrolled float32) {
 	})
 }
 
-// navWindowControls renders Windows 11 style minimize, maximize/restore, and
-// close buttons flush with the top-right corner of the navigation bar.
+// navWindowControls renders minimize, maximize/restore, and close buttons
+// in the top-right corner of the navigation bar, in the same small round
+// style as the compact title bar (32×32, radius 16) instead of the
+// native-Windows 46×64 caption strips, whose hover paints a huge block.
+// The round buttons keep the repo version's 46px centre-to-centre spacing
+// via 14px right margins on minimize/maximize, so each button stays
+// where it was. The buttons stay direct children of the nav row: wrapping
+// them in an inner row broke their round rendering (test3).
 func (a *app) navWindowControls(c *ui.Context) {
 	ctl := a.windowControls()
 	maximized := ctl.isMaximized != nil && ctl.isMaximized()
 	ui.Row(c.Key("nav-win-controls")).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Box(c).Size(1, 18).Margin(0, 12, 0, 12).Background(rgba(255, 255, 255, 36))
+		// Separator left margin is 19 (12 + 7): the round-button group is
+		// 7px narrower than the old 46px caption strips, so this keeps the
+		// whole group the same width as the repo version and the
+		// search/history/settings icons to its left stay where they were.
+		ui.Box(c).Size(1, 18).Margin(0, 12, 0, 19).Background(rgba(255, 255, 255, 36))
 
-		minBtn := ui.ButtonBase(c.Key("win-minimize")).Size(46, navHeight).Center().Shrink(0).Label("最小化").Tooltip("最小化")
+		minBtn := ui.ButtonBase(c.Key("win-minimize")).Size(32, 32).Radius(16).Center().Shrink(0).Margin(0, 14, 0, 0).Label("最小化").Tooltip("最小化")
 		winControlBackground(minBtn, false)
 		minBtn.Children(func() {
 			ui.Icon(c, iconWinMinimize).Size(12, 12).TextColor(winControlForeground(minBtn))
@@ -273,7 +283,7 @@ func (a *app) navWindowControls(c *ui.Context) {
 			maxLabel = "还原"
 			maxIcon = iconWinRestore
 		}
-		maxBtn := ui.ButtonBase(c.Key("win-maximize")).Size(46, navHeight).Center().Shrink(0).Label(maxLabel).Tooltip(maxLabel).MaximizeButton()
+		maxBtn := ui.ButtonBase(c.Key("win-maximize")).Size(32, 32).Radius(16).Center().Shrink(0).Margin(0, 14, 0, 0).Label(maxLabel).Tooltip(maxLabel).MaximizeButton()
 		winControlBackground(maxBtn, false)
 		maxBtn.Children(func() {
 			ui.Icon(c, maxIcon).Size(12, 12).TextColor(winControlForeground(maxBtn))
@@ -282,7 +292,7 @@ func (a *app) navWindowControls(c *ui.Context) {
 			ctl.toggleMaximize()
 		}
 
-		closeBtn := ui.ButtonBase(c.Key("win-close")).Size(46, navHeight).Center().Shrink(0).Label("关闭窗口").Tooltip("关闭")
+		closeBtn := ui.ButtonBase(c.Key("win-close")).Size(32, 32).Radius(16).Center().Shrink(0).Margin(0, 7, 0, 0).Label("关闭窗口").Tooltip("关闭")
 		winControlBackground(closeBtn, true)
 		closeBtn.Children(func() {
 			ui.Icon(c, iconWinClose).Size(12, 12).TextColor(winControlForeground(closeBtn))
