@@ -40,6 +40,37 @@ func hasPortableMarker(path string) bool {
 // portableDataDir is where a portable app keeps everything.
 func portableDataDir() string { return filepath.Join(exeDir(), "data") }
 
+// migrateLegacyDirs moves the old "smovie" user dirs to "ZeroPlayer"
+// the first time the renamed app runs, so existing settings, history
+// and caches survive the rename. It runs once at startup, before any
+// path is read, and only for the installed (non-portable) layout; a
+// portable app keeps everything beside the exe and never used them.
+// If the new dir already exists, or the old one is gone, it does
+// nothing; a failed rename just means the app starts fresh.
+func migrateLegacyDirs() {
+	if configOverride != "" || portableMode() {
+		return
+	}
+	migrateLegacyDir(os.UserConfigDir)
+	migrateLegacyDir(os.UserCacheDir)
+}
+
+func migrateLegacyDir(getDir func() (string, error)) {
+	dir, err := getDir()
+	if err != nil {
+		return
+	}
+	oldPath := filepath.Join(dir, "smovie")
+	newPath := filepath.Join(dir, "ZeroPlayer")
+	if _, err := os.Stat(newPath); err == nil {
+		return
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		return
+	}
+	_ = os.Rename(oldPath, newPath)
+}
+
 // configDir is where settings, history, seasons and device files live:
 // beside the exe for a portable app, the OS user config dir otherwise.
 func configDir() string {
@@ -53,7 +84,7 @@ func configDir() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "smovie")
+	return filepath.Join(dir, "ZeroPlayer")
 }
 
 // cacheDirOverride, when set, is the cache base the user chose in
@@ -97,7 +128,7 @@ func cacheBaseDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "smovie")
+	return filepath.Join(base, "ZeroPlayer")
 }
 
 // defaultCacheDir is the cache base used when the user chose none: what
@@ -110,5 +141,5 @@ func defaultCacheDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "smovie")
+	return filepath.Join(base, "ZeroPlayer")
 }

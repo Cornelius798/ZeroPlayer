@@ -941,6 +941,10 @@ func (a *app) isCurrent(vid string) bool {
 var onReady func(*app)
 
 func main() {
+	// First run after the rename: move the old "smovie" user dirs to
+	// "ZeroPlayer" before anything reads them, so settings, history
+	// and caches survive.
+	migrateLegacyDirs()
 	// The danmaku API hands each anonymous identity its own subset: keep one.
 	hongguo.DanmakuIdentityFile = filepath.Join(configDir(), "danmaku-device.json")
 	var a *app
