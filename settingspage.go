@@ -75,6 +75,9 @@ func (a *app) settingsPage(c *ui.Context) {
 		})
 
 		section(c, "取源与协议", func() {
+			settingRow(c, "搜索来源", "先用哪个搜，另一个失败时自动顶上；官网走隐藏 WebView2", func() {
+				ui.Segmented(c.Key("search-source"), &a.searchSource, searchSourceLabels...).Label("搜索来源")
+			})
 			a.protocolRows(c)
 		})
 

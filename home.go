@@ -518,7 +518,12 @@ func (a *app) posterGrid(c *ui.Context, key string, f *feed) {
 	ui.Row(c).Justify(ui.Center).Padding(12, 0).Children(func() {
 		switch {
 		case f.loading:
-			ui.Spinner(c).FontSize(22)
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c).FontSize(22)
+				if f.switchNote != "" {
+					ui.Text(c, f.switchNote).FontSize(13).TextColor(colorMuted)
+				}
+			})
 		case f.err != "":
 			if ui.Button(c.Key("retry-more"), "加载失败，重试").Clicked() {
 				a.loadFeed(key, f.page+1)

@@ -146,6 +146,12 @@ func (a *app) view(c *ui.Context) {
 		}
 		a.detailsDialog(c)
 		a.updateDialog(c)
+		// Hidden WebView2 for the official site search fallback: 1x1 so
+		// it loads and runs JS without showing. Created lazily on first
+		// use, when the app search fails or the settings pick the site.
+		if a.siteView != nil {
+			ui.WebView(c, a.siteView).Absolute().Left(0).Top(0).Width(1).Height(1)
+		}
 	})
 	a.syncSettings()
 	if a.pendingToast != "" {

@@ -24,6 +24,17 @@ var (
 const defaultVideoCache = 1
 const defaultCacheMaxAge = 2 // 30 days, cacheMaxAgeOptions[2]
 
+// searchSourceApp and searchSourceSite are the settings-page index for
+// which search backend to try first: the signed app search (default),
+// or the official site through the hidden WebView2 fallback. The other
+// one is tried when the first fails, so search keeps working either way.
+const (
+	searchSourceApp  = 0
+	searchSourceSite = 1
+)
+
+var searchSourceLabels = []string{"App", "官网 (WebView2)"}
+
 // cacheMaxAgeIndex is the settings-page index for a number of days, or
 // the 30-day one when the days are not one of the choices.
 func cacheMaxAgeIndex(days int) int {
@@ -58,6 +69,10 @@ type settings struct {
 	// HEVCInstallerPrompted is whether the App Installer was already
 	// opened once for the HEVC Video Extension: it only ever pops once.
 	HEVCInstallerPrompted bool `json:"hevcInstallerPrompted,omitempty"`
+	// SearchSource is which search backend to try first: searchSourceApp
+	// (signed app search) or searchSourceSite (official site via the
+	// hidden WebView2). The other one is the fallback when the first fails.
+	SearchSource int `json:"searchSource,omitempty"`
 }
 
 func defaultSettings() settings {
@@ -83,6 +98,9 @@ func loadSettings() settings {
 	s.CacheDir = validCacheDir(s.CacheDir)
 	if s.CacheMaxAgeDays < 0 || s.CacheMaxAgeDays > 365 {
 		s.CacheMaxAgeDays = cacheMaxAgeOptions[defaultCacheMaxAge]
+	}
+	if s.SearchSource < searchSourceApp || s.SearchSource > searchSourceSite {
+		s.SearchSource = searchSourceApp
 	}
 	return s
 }
@@ -114,6 +132,7 @@ func (a *app) syncSettings() {
 		CacheDir:              validCacheDir(a.cacheDir),
 		CacheMaxAgeDays:       cacheMaxAgeOptions[a.cacheMaxAge],
 		HEVCInstallerPrompted: a.hevcPrompted,
+		SearchSource:          a.searchSource,
 	}
 	if cur == a.saved {
 		return

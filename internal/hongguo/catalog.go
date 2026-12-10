@@ -112,7 +112,7 @@ func (r rawSeries) series() Series {
 		tags = tags[:4]
 	}
 	return Series{
-		ID: r.SeriesID, Title: strings.TrimSpace(title), Cover: cleanURL(r.SeriesCover),
+		ID: r.SeriesID, Title: strings.TrimSpace(title), Cover: displayableCoverURL(r.SeriesCover),
 		Intro: strings.TrimSpace(r.SeriesIntro), Tags: tags,
 		EpisodeCount: int(r.EpisodeCnt), EpisodeLabel: label,
 	}
@@ -247,7 +247,10 @@ func BrowseGenre(ctx context.Context, category, genre string, page int) (*Page, 
 	return nil, errors.New("来源目录暂不可用")
 }
 
-// Search queries the official site's search.
+// Search queries the official app's signed search API, falling back to the
+// public website search. The website /api/search/result is now rejected by
+// the site's WAF (HTTP 444, X-TT-System-Error: 3) for unsigned requests, so
+// the signed app search is the primary path.
 func Search(ctx context.Context, keyword string, page int) (*Page, error) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
@@ -256,11 +259,97 @@ func Search(ctx context.Context, keyword string, page int) (*Page, error) {
 	if page < 1 {
 		page = 1
 	}
-	q := url.Values{"aid": {"8662"}, "query": {keyword}, "page": {strconv.Itoa(page)}}
-	body, err := get(ctx, SiteOrigin+"/api/search/result?"+q.Encode(), "application/json, text/plain, */*")
-	if err != nil {
-		return nil, fmt.Errorf("搜索失败：%w", err)
+	p, appErr := searchViaApp(ctx, keyword, page)
+	if appErr == nil {
+		return p, nil
 	}
+	p, siteErr := searchViaSite(ctx, keyword, page)
+	if siteErr == nil {
+		return p, nil
+	}
+	return nil, appErr
+}
+
+// searchViaApp queries the signed app search API
+// (/reading/bookapi/search/tab/v). Only the 综合 tab (tab_type 11) carries
+// drama results; the other tabs (漫剧/社区/影视/小说/用户/听书） and the
+// non-drama cells inside it (show_type 462/572/612: series headers, posts,
+// other versions) have no video_data and are skipped.
+func searchViaApp(ctx context.Context, keyword string, page int) (*Page, error) {
+	params := url.Values{}
+	params.Set("query", keyword)
+	params.Set("count", "20")
+	params.Set("tab_type", "11")
+	params.Set("bookshelf_search_plan", "4")
+	params.Set("use_correct", "true")
+	params.Set("user_is_login", "0")
+	params.Set("offset", strconv.Itoa((page-1)*20))
+	body, err := signedGetJSON(ctx, appAPIBase+"/reading/bookapi/search/tab/v", params)
+	if err != nil {
+		return nil, fmt.Errorf("App 搜索失败：%w", err)
+	}
+	var payload struct {
+		Code flexString `json:"code"`
+		Tabs []struct {
+			TabType int  `json:"tab_type"`
+			HasMore bool `json:"has_more"`
+			Data    []struct {
+				BookID    string `json:"book_id"`
+				VideoData []struct {
+					SeriesID string  `json:"series_id"`
+					Title    string  `json:"title"`
+					Cover    string  `json:"cover"`
+					EpCnt    flexInt `json:"episode_cnt"`
+				} `json:"video_data"`
+			} `json:"data"`
+		} `json:"search_tabs"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, errors.New("App 搜索返回异常数据")
+	}
+	if payload.Code != "" && payload.Code != "0" {
+		return nil, fmt.Errorf("App 搜索返回错误码 %s", payload.Code)
+	}
+	out := &Page{Page: page, TotalPages: page}
+	seen := map[string]bool{}
+	for _, tab := range payload.Tabs {
+		if tab.TabType != 11 {
+			continue
+		}
+		if tab.HasMore {
+			out.TotalPages = page + 1
+		}
+		for _, item := range tab.Data {
+			if len(item.VideoData) == 0 {
+				continue
+			}
+			vd := item.VideoData[0]
+			id := strings.TrimSpace(vd.SeriesID)
+			if id == "" {
+				id = strings.TrimSpace(item.BookID)
+			}
+			r := rawSeries{
+				SeriesID:    id,
+				SeriesTitle: vd.Title,
+				SeriesCover: vd.Cover,
+				EpisodeCnt:  vd.EpCnt,
+			}
+			s := r.series()
+			if !seriesIDPattern.MatchString(s.ID) || s.Title == "" || seen[s.ID] {
+				continue
+			}
+			seen[s.ID] = true
+			out.Items = append(out.Items, s)
+		}
+	}
+	return out, nil
+}
+
+// ParseSiteSearch parses the official site's /api/search/result JSON
+// into a Page. It is exported so the WebView2 fallback (which fetches
+// the same JSON through a real browser, since the site WAF rejects
+// bare-HTTP clients) can share the parsing.
+func ParseSiteSearch(body []byte, page int) (*Page, error) {
 	var payload struct {
 		SearchList []struct {
 			Keyword   string          `json:"keyword"`
@@ -295,6 +384,32 @@ func Search(ctx context.Context, keyword string, page int) (*Page, error) {
 		out.Items = append(out.Items, s)
 	}
 	return out, nil
+}
+
+// SearchViaApp queries only the signed app search API
+// (/reading/bookapi/search/tab/v), without the website fallback.
+// The app layer uses it when it drives the source choice itself
+// (app first, WebView2 site search as fallback, or vice versa).
+func SearchViaApp(ctx context.Context, keyword string, page int) (*Page, error) {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return nil, errors.New("请输入搜索词")
+	}
+	if page < 1 {
+		page = 1
+	}
+	return searchViaApp(ctx, keyword, page)
+}
+
+// searchViaSite queries the official site's search API. Kept as a fallback;
+// the site WAF currently rejects it (HTTP 444) for unsigned requests.
+func searchViaSite(ctx context.Context, keyword string, page int) (*Page, error) {
+	q := url.Values{"aid": {"8662"}, "query": {keyword}, "page": {strconv.Itoa(page)}}
+	body, err := get(ctx, SiteOrigin+"/api/search/result?"+q.Encode(), "application/json, text/plain, */*")
+	if err != nil {
+		return nil, fmt.Errorf("搜索失败：%w", err)
+	}
+	return ParseSiteSearch(body, page)
 }
 
 // Detail is a series with its episodes, in order.
@@ -547,14 +662,48 @@ func parseAppSeriesVideoData(seriesID string, v appSeriesVideoData) (*Detail, er
 	}, nil
 }
 
+// heicSuffix matches a ".heic" format suffix at the end of a URL path or
+// just before a query/fragment.
+var heicSuffix = regexp.MustCompile(`(?i)\.heic(?:[?#]|$)`)
+
+// displayableCoverURL rewrites a cover URL to one Chromium can show.
+// The app returns HEIC covers on ByteDance image hosts, which Chromium
+// cannot decode. ByteDance's image service serves the same picture as JPEG
+// on the unsigned p3-novel host with a generic shrink template, so rewrite
+// fqnovelpic/byteimg HEIC covers to that JPEG variant instead of blanking
+// them. Other hosts' HEIC files cannot be converted this way; drop them.
+// Ported from the Electron project's appCover (hongguo-app-search.js).
+func displayableCoverURL(raw string) string {
+	u := imageURL(raw)
+	if u == "" || !heicSuffix.MatchString(u) {
+		return u
+	}
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if !strings.HasSuffix(host, "fqnovelpic.com") && !strings.HasSuffix(host, "byteimg.com") {
+		return ""
+	}
+	if strings.HasPrefix(parsed.Path, "/novel-pic/") && strings.Contains(parsed.Path, "~") {
+		base := strings.SplitN(parsed.Path, "~", 2)[0]
+		return "https://p3-novel.byteimg.com" + base + "~tplv-shrink:640:0.jpeg"
+	}
+	// Best effort for other ByteDance paths: swap the extension in place.
+	// Signed URLs reject this (the signature covers the path), so the
+	// novel-pic branch above is the one that actually works; this only
+	// helps unsigned variants.
+	if loc := heicSuffix.FindStringIndex(u); loc != nil {
+		return u[:loc[0]] + ".jpeg" + u[loc[0]+5:]
+	}
+	return ""
+}
+
 // safeCoverURL keeps a cover URL when it is a plain https image, dropping
 // HEIC covers the image pipeline cannot show.
 func safeCoverURL(raw string) string {
-	u := imageURL(raw)
-	if u == "" || strings.Contains(strings.ToLower(u), ".heic") {
-		return ""
-	}
-	return u
+	return displayableCoverURL(raw)
 }
 
 func episodesFrom(ctx context.Context, u, seriesID string) (*Detail, error) {

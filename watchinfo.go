@@ -226,7 +226,23 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32
 			ui.Switch(c.Key("auto"), &a.autoNext).Label("自动连播")
 		})
 		if showSeasons {
-			a.seasonsPanel(c, seasons, width)
+			// The seasons list scrolls inside the panel, like the
+			// episode grid: with more seasons than fit, the last ones
+			// were cut off by the drawer's bottom edge and reachable
+			// only by enlarging the window.
+			if seasons.value != nil {
+				n := len(*seasons.value)
+				// Each row is the 64px poster + 16px padding; the
+				// list has 10px padding and 6px gaps, like
+				// seasonsPanel lays it out.
+				content := float32(20 + n*80 + max(n-1, 0)*6)
+				h := min(content, max(gridH, 160))
+				ui.Scroll(c.Key("seasons-scroll")).Height(h).Children(func() {
+					a.seasonsPanel(c, seasons, width)
+				})
+			} else {
+				a.seasonsPanel(c, seasons, width)
+			}
 			return
 		}
 		ui.Column(c).Padding(12).Gap(10).Children(func() {

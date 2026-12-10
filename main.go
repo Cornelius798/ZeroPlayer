@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -49,6 +50,10 @@ type feed struct {
 	seq        int
 	loadedAt   time.Time       // of the first page, to refresh it once old
 	genres     []hongguo.Genre // a category's, to narrow it to
+	// switchNote is shown in the results area while a search falls back
+	// to the other source ("App 搜索失败，切换到官网搜索"); it is
+	// cleared when results arrive or the search errors.
+	switchNote string
 }
 
 // Feeds are keyed by what they list: a category ("real-drama"), one of
@@ -94,6 +99,18 @@ type app struct {
 	saved      settings // as last saved
 	videoCache int      // index of videoCacheSizes
 	quality    int      // the highest resolution to play; 0 for any
+	// searchSource is the settings-page index for which search backend
+	// to try first (searchSourceApp / searchSourceSite); the other one
+	// is the fallback when the first fails.
+	searchSource int
+	// siteView is the hidden WebView2 for the official site, created
+	// lazily the first time the site search fallback is needed. It
+	// loads the site's homepage so its fetch() calls run same-origin
+	// in a real browser, which the site WAF accepts. siteViewOK is set
+	// once the homepage has loaded.
+	siteView   *mygo.WebView
+	siteViewMu sync.Mutex
+	siteViewOK bool
 	// cacheDir is the cache base the user chose ("" for the default);
 	// cacheMaxAge the settings-page index into cacheMaxAgeOptions.
 	cacheDir     string
@@ -240,6 +257,7 @@ func newApp() *app {
 		autoNext:       st.AutoNext,
 		holdLock:       st.HoldLock,
 		panelFull:      st.PanelFullScreen,
+		searchSource:   st.SearchSource,
 		protocolStatus: hongguo.CurrentProtocolStatus(),
 		saved:          st,
 		videoCache:     st.VideoCache,
@@ -296,7 +314,17 @@ func (a *app) loadFeed(key string, page int) {
 		var err error
 		switch cat, genre, narrowed := strings.Cut(key, "/"); {
 		case key == "search":
-			p, err = hongguo.Search(ctx, query, page)
+			p, err = a.searchSeries(ctx, query, page, func(note string) {
+				if win == nil {
+					return
+				}
+				win.Update(func() {
+					if seq != f.seq {
+						return
+					}
+					f.switchNote = note
+				})
+			})
 		case cat == "rank":
 			p, err = hongguo.Rank(ctx, genre, page)
 		case narrowed:
@@ -312,6 +340,9 @@ func (a *app) loadFeed(key string, page int) {
 				return
 			}
 			f.loading = false
+			// The switch note only lives while the fallback is running;
+			// results (or an error) replace it.
+			f.switchNote = ""
 			if err != nil {
 				if page <= 1 && len(f.items) > 0 {
 					// Keeps what showed, from the disk or before, as its first
