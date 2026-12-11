@@ -947,6 +947,7 @@ func main() {
 	migrateLegacyDirs()
 	// The danmaku API hands each anonymous identity its own subset: keep one.
 	hongguo.DanmakuIdentityFile = filepath.Join(configDir(), "danmaku-device.json")
+	hongguo.SDITokenFile = filepath.Join(configDir(), "sdi-tokens.json")
 	var a *app
 	hongguo.InitProtocol(hongguo.ProtocolOptions{
 		CacheDir:   configDir(),

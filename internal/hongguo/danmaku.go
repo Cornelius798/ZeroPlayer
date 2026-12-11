@@ -246,7 +246,7 @@ func isHex(s string) bool {
 }
 
 func requestDanmaku(ctx context.Context, seriesID, vid string, start, span int64) (*danmakuPageData, error) {
-	now := time.Now()
+	now := signingNow()
 	deviceID, installID := danmakuIdentity()
 	query := commentQuery(now.UnixMilli(), deviceID, installID)
 	body, _ := json.Marshal(map[string]any{
@@ -288,6 +288,7 @@ func requestDanmaku(ctx context.Context, seriesID, vid string, start, span int64
 // FetchDanmaku loads the official danmaku of an episode, by time. With an
 // error it may still return those it had before a later page failed.
 func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) {
+	calibrateServerClock(ctx)
 	if !seriesIDPattern.MatchString(seriesID) || !vidPattern.MatchString(vid) {
 		return nil, errors.New("剧集编号无效")
 	}

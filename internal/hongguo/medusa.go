@@ -180,6 +180,9 @@ func v5DeviceToken(nonce string) string {
 // draws, in order: envLaunch, envPID, message field 3.
 func mobileMedusaMessage(pb PlaybackProfile, m5 MedusaV5Profile, magic []byte, query string, bh [16]byte, qh, f13 []byte, ts uint32, dev *device, nonce string, started int64, nextRandom func() uint32) []byte {
 	deviceToken := v5DeviceToken(nonce)
+	if dev.sdiToken != "" {
+		deviceToken = dev.sdiToken
+	}
 	brand := "HONOR"
 	if pb.MobileChannel == "update_64" || pb.MobileDeviceType == pb.Register.DeviceModel {
 		brand = firstNonEmpty(pb.Register.DeviceBrand, "Redmi")

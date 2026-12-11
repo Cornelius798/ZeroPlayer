@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -174,6 +175,39 @@ func Suggest(ctx context.Context, prefix string) ([]string, error) {
 	return out, nil
 }
 
+// catalogDevice is the shared anonymous identity for signed catalog
+// GETs (search/hot/suggest). It is reused across calls: search
+// pagination cursors are bound to the identity that minted them, and
+// re-registering per page both loses cursor state and burns a fresh
+// SDI exchange each time. A failed request drops the identity and
+// retries once with a fresh one.
+var (
+	catalogDeviceMu sync.Mutex
+	catalogDevice   *device
+)
+
+func sharedCatalogDevice(ctx context.Context) (*device, error) {
+	catalogDeviceMu.Lock()
+	defer catalogDeviceMu.Unlock()
+	if catalogDevice != nil {
+		return catalogDevice, nil
+	}
+	dev, err := newDevice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalogDevice = dev
+	return dev, nil
+}
+
+func dropCatalogDevice(dev *device) {
+	catalogDeviceMu.Lock()
+	if catalogDevice == dev {
+		catalogDevice = nil
+	}
+	catalogDeviceMu.Unlock()
+}
+
 // signedGetJSON sends a signed GET request (legacy V5 flavour, via
 // signedAPIRequest) and returns the response body.
 func signedGetJSON(ctx context.Context, api string, params url.Values) ([]byte, error) {
@@ -182,15 +216,25 @@ func signedGetJSON(ctx context.Context, api string, params url.Values) ([]byte, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	dev, err := newDevice(ctx)
-	if err != nil {
-		return nil, err
+	for attempt := 0; attempt < 2; attempt++ {
+		dev, err := sharedCatalogDevice(ctx)
+		if err != nil {
+			return nil, err
+		}
+		req, err := signedAPIRequest(ctx, http.MethodGet, api, params, nil, dev, signingNow())
+		if err != nil {
+			return nil, err
+		}
+		body, err := doJSON(req)
+		if err == nil {
+			return body, nil
+		}
+		dropCatalogDevice(dev)
+		if ctx.Err() != nil {
+			return nil, err
+		}
 	}
-	req, err := signedAPIRequest(ctx, http.MethodGet, api, params, nil, dev, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	return doJSON(req)
+	return nil, errEmpty
 }
 
 // parseHotSearch reads the search page: the "guess what you want" row and

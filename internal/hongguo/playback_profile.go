@@ -187,6 +187,22 @@ func fullMobileJSONRoute(req *http.Request, route string) ([]byte, error) {
 // requires x-medusa alongside 551 headers on this endpoint, whereas dropping
 // x-medusa or using the batch player/v1 endpoint returns an empty 200 body.
 func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device, now time.Time) (*http.Request, error) {
+	req, _, err := signedSingleVideoModelRequestProof(ctx, vid, dev, now, false)
+	return req, err
+}
+
+// signedFactorVideoModelRequest is the same single-video request with
+// the factor proof in Medusa field 13 instead of F13 — the second
+// signing path (factor.go, handbook §2.6). Factor only has round
+// bodies for selectors divisible by 3, so _rticket is bumped (≤1024
+// tries, expected ~3) until the request lands on one; everything else
+// — endpoint, payload, envelope, 551 headers — is identical to the
+// F13 form, which is the exact shape verified live 2026-12-11.
+func signedFactorVideoModelRequest(ctx context.Context, vid string, dev *device, now time.Time) (*http.Request, int, error) {
+	return signedSingleVideoModelRequestProof(ctx, vid, dev, now, true)
+}
+
+func signedSingleVideoModelRequestProof(ctx context.Context, vid string, dev *device, now time.Time, factor bool) (*http.Request, int, error) {
 	prof := activeProfile()
 	pb := prof.raw.Playback
 	m5 := pb.MedusaV5
@@ -199,25 +215,52 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 		},
 	})
 	if err != nil {
-		return nil, errors.New("播放请求无效")
+		return nil, -1, errors.New("播放请求无效")
 	}
 	q := fullMobileParams(dev)
 	ts := uint32(now.Unix())
 	q.Set("ts", strconv.FormatUint(uint64(ts), 10))
 	bh := md5.Sum(payload)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, -1, err
 	}
-	// All 16 F13 selectors are implemented: natural ticket, no search.
-	q.Set("_rticket", strconv.FormatInt(now.UnixMilli(), 10))
-	query := strings.ReplaceAll(q.Encode(), "+", "%20")
-	qh := sm3([]byte(query))
-	proof := hashF13Profile(qh, bh[:], ts, true)
+	// F13 implements all 16 selectors: natural ticket, no search.
+	// Factor only implements selectors divisible by 3: bump _rticket
+	// until the request lands on one (the selector is a pure function
+	// of query/body/ts, so this is offline and cheap).
+	selector := -1
+	var query string
+	var qh []byte
+	for n := int64(0); ; n++ {
+		if n >= 1024 {
+			return nil, -1, errors.New("factor selector search exhausted")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, -1, err
+		}
+		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+n, 10))
+		query = strings.ReplaceAll(q.Encode(), "+", "%20")
+		qh = sm3([]byte(query))
+		selector = int(f13RawNibble(qh, bh[:], ts))
+		if !factor || selector%3 == 0 {
+			break
+		}
+	}
+	var proof []byte
+	if factor {
+		fp, ferr := factorProof(join(qh, bh[:], le32(ts)), ts, selector)
+		if ferr != nil {
+			return nil, -1, ferr
+		}
+		proof = fp[:]
+	} else {
+		proof = hashF13Profile(qh, bh[:], ts, true)
+	}
 	medusa := buildFullMobileMedusa(q, ts, dev, now, qh, proof)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, pb.SingleVideoAPI+"?"+query, bytes.NewReader(payload))
 	if err != nil {
-		return nil, errors.New("SDK 请求格式无效")
+		return nil, -1, errors.New("SDK 请求格式无效")
 	}
 	for k, v := range map[string]string{
 		"Content-Type":         "application/json; charset=UTF-8",
@@ -237,5 +280,5 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 	} {
 		req.Header.Set(k, v)
 	}
-	return req, nil
+	return req, selector, nil
 }

@@ -195,7 +195,13 @@ func TestFullProfileFailuresAreBounded(t *testing.T) {
 				return res, nil
 			})}
 			_, err := ResolvePlay(ctx, "123", 0)
-			if err == nil || registers != 2 || legacy != 4 || full != 1 {
+			// The empty case additionally runs the factor last resort:
+			// one fresh registration and one more full-envelope request.
+			wantRegisters, wantFull := 2, 1
+			if tc.name == "empty" {
+				wantRegisters, wantFull = 3, 2
+			}
+			if err == nil || registers != wantRegisters || legacy != 4 || full != wantFull {
 				t.Fatalf("registers=%d legacy=%d full=%d err=%v", registers, legacy, full, err)
 			}
 			if tc.cancel && !errors.Is(err, context.Canceled) {
@@ -232,6 +238,13 @@ func TestSuccessfulFullProfileHasBoundedRenewal(t *testing.T) {
 					return jsonResponse(`{"device_id_str":"3456789012345678901","install_id_str":"4567890123456789012"}`), nil
 				}
 				models++
+				if req.URL.Path == "/novel/player/video_model/v1/" {
+					// Factor last resort after every F13 route emptied;
+					// not an obsolete-route fallback.
+					res := jsonResponse("")
+					res.StatusCode = status
+					return res, nil
+				}
 				if req.URL.Path != "/novel/player/multi_video_model/player/v1" || !strings.HasPrefix(req.Header.Get("x-gorgon"), "8404") {
 					t.Fatal("full profile fell back to obsolete routes")
 				}
@@ -244,7 +257,9 @@ func TestSuccessfulFullProfileHasBoundedRenewal(t *testing.T) {
 			}
 			wantModels, wantRegisters := 1, 0
 			if status == 200 {
-				wantModels, wantRegisters = 2, 1
+				// Two full-profile attempts + factor last resort on a
+				// fresh device.
+				wantModels, wantRegisters = 3, 2
 			}
 			if models != wantModels || registers != wantRegisters {
 				t.Fatalf("models=%d registers=%d", models, registers)

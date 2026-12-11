@@ -173,6 +173,12 @@ func isolatePlaybackSession(t *testing.T) {
 	lastAutoRefreshAt = time.Time{}
 	protocolMu.Unlock()
 	routeClock = time.Now
+	oldClockProbe, oldJSONFallback, oldSDI := clockProbeEnabled, jsonRegisterFallbackOn, sdiExchangeEnabled
+	clockProbeEnabled, jsonRegisterFallbackOn, sdiExchangeEnabled = false, false, false
+	catalogDeviceMu.Lock()
+	oldCatalogDevice := catalogDevice
+	catalogDevice = nil
+	catalogDeviceMu.Unlock()
 	resetRouteHealth()
 	base, err := compileProfile(embeddedProfileJSON, "", "embedded", time.Time{})
 	if err == nil {
@@ -197,6 +203,10 @@ func isolatePlaybackSession(t *testing.T) {
 	}
 	playbackDevice = nil
 	t.Cleanup(func() {
+		clockProbeEnabled, jsonRegisterFallbackOn, sdiExchangeEnabled = oldClockProbe, oldJSONFallback, oldSDI
+		catalogDeviceMu.Lock()
+		catalogDevice = oldCatalogDevice
+		catalogDeviceMu.Unlock()
 		playbackDevice = old
 		currentProfile.Store(oldProfile)
 		routeClock = oldClock
@@ -360,7 +370,7 @@ func TestResolvePlayModelShapes(t *testing.T) {
 		{"1004 object", `{"code":0,"data":{"1004":{"123":{"video_model":` + model + `}}}}`, false, 1},
 		{"1004 string", `{"code":0,"data":{"1004":{"123":{"video_model":` + string(encoded) + `}}}}`, false, 1},
 		{"video_model_data", `{"code":0,"data":{"video_model_data":{"123":{"video_model":` + model + `}}}}`, false, 1},
-		{"empty", ``, true, 5}, {"business error", `{"code":100103}`, true, 1},
+		{"empty", ``, true, 6}, {"business error", `{"code":100103}`, true, 1},
 		{"invalid JSON", `invalid`, true, 1}, {"invalid 1004", `{"data":{"1004":[]}}`, true, 1},
 		{"other episode", `{"code":0,"data":{"1004":{"456":{"video_model":` + model + `}}}}`, true, 1},
 		{"invalid model", `{"data":{"123":{"video_model":"invalid"}}}`, true, 1},
@@ -376,7 +386,7 @@ func TestResolvePlayModelShapes(t *testing.T) {
 					registers++
 					return jsonResponse(`{"device_id_str":"1234567890123456789","install_id_str":"2345678901234567890"}`), nil
 				}
-				if req.URL.Path != "/novel/player/multi_video_model/player/v1" && req.URL.Path != "/reading/bookapi/video_tab/multi_video_model/v1/" {
+				if req.URL.Path != "/novel/player/multi_video_model/player/v1" && req.URL.Path != "/reading/bookapi/video_tab/multi_video_model/v1/" && req.URL.Path != "/novel/player/video_model/v1/" {
 					t.Fatalf("unexpected endpoint %s", req.URL.Path)
 				}
 				calls++
@@ -391,7 +401,8 @@ func TestResolvePlayModelShapes(t *testing.T) {
 			}
 			wantRegisters := 0
 			if c.name == "empty" {
-				wantRegisters = 1
+				// Retry re-register + factor last-resort fresh device.
+				wantRegisters = 2
 			}
 			if calls != c.calls || registers != wantRegisters {
 				t.Fatalf("calls=%d registers=%d", calls, registers)
@@ -463,7 +474,7 @@ func TestSignedJSONRetryBoundaries(t *testing.T) {
 		wantCalls    int
 		wantErr      error
 	}{
-		{name: "empty", status: 200, wantCalls: 5, wantErr: errEmpty},
+		{name: "empty", status: 200, wantCalls: 6, wantErr: errEmpty},
 		{name: "cancel during retry", status: 200, cancel: true, wantCalls: 1, wantErr: context.Canceled},
 		{name: "rate limited", status: 429, wantCalls: 1},
 		{name: "server error", status: 503, wantCalls: 1},
@@ -504,7 +515,8 @@ func TestSignedJSONRetryBoundaries(t *testing.T) {
 			}
 			wantRegisters := 1
 			if c.name == "empty" {
-				wantRegisters = 2
+				// Initial + retry + factor last-resort fresh device.
+				wantRegisters = 3
 			}
 			if calls != c.wantCalls || registers != wantRegisters {
 				t.Fatalf("calls=%d registers=%d, want %d, %d", calls, registers, c.wantCalls, wantRegisters)
@@ -585,8 +597,14 @@ func TestDeviceRegistrationCooldownPreservesCause(t *testing.T) {
 					t.Fatalf("attempt %d lost error chain: %v", i, err)
 				}
 			}
-			if calls != 1 {
-				t.Fatalf("registration calls=%d, want 1 during cooldown", calls)
+			// 429 respects Retry-After (no JSON fallback); other
+			// failures try tt-data then the JSON fallback route.
+			wantCalls := 2
+			if tc.status == http.StatusTooManyRequests {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Fatalf("registration calls=%d, want %d during cooldown", calls, wantCalls)
 			}
 			deviceRetry = time.Now().Add(-time.Second)
 			httpClient = &http.Client{Transport: signingTransport(func(req *http.Request) (*http.Response, error) {
@@ -1080,7 +1098,7 @@ func TestV5VideoTabRecoveryBoundaries(t *testing.T) {
 		cancel                   bool
 		wantCalls, wantRegisters int
 	}{
-		{name: "both routes empty", status: 200, wantCalls: 5, wantRegisters: 2},
+		{name: "both routes empty", status: 200, wantCalls: 6, wantRegisters: 3},
 		{name: "forbidden", status: 403, wantCalls: 2, wantRegisters: 1},
 		{name: "rate limited", status: 429, wantCalls: 2, wantRegisters: 1},
 		{name: "server error", status: 503, wantCalls: 2, wantRegisters: 1},
@@ -1102,7 +1120,9 @@ func TestV5VideoTabRecoveryBoundaries(t *testing.T) {
 					return jsonResponse(fmt.Sprintf(`{"device_id_str":"12345678901234567%02d","install_id_str":"2345678901234567890"}`, registers)), nil
 				}
 				calls++
-				if req.URL.Path == "/novel/player/multi_video_model/player/v1" {
+				if req.URL.Path == "/novel/player/multi_video_model/player/v1" || req.URL.Path == "/novel/player/video_model/v1/" {
+					// player/v1 (v5_full attempt) and video_model/v1/
+					// (factor last resort) both return empty here.
 					return jsonResponse(""), nil
 				}
 				if req.URL.Path != "/reading/bookapi/video_tab/multi_video_model/v1/" {

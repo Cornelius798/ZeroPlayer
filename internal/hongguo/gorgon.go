@@ -111,6 +111,28 @@ func xGorgon(query string, body []byte, ts uint32, random uint16) string {
 	return hex.EncodeToString(join([]byte{0x84, 4, byte(random), byte(random >> 8), 0, 0}, data))
 }
 
+// sdkGorgon is the current-player SDK Gorgon variant (basicHeaders in
+// the WeBox source): assignment-not-swap KSA and legacy keystream like
+// xGorgon, but the flags word and SDK code are parameters and the flags
+// ride in the header tail. JSON device registration signs with
+// flags 0x8144 and SDK code {0,3,10,4}.
+func sdkGorgon(query string, body []byte, ts uint32, nonce, flags uint16, sdk [4]byte) string {
+	bh := md5.Sum(body)
+	data := gorgonData(query, bh, sdk[:], ts)
+	s := gorgonSchedule([8]byte{0x4a, byte(flags), 0x16, byte(nonce >> 8), 0x47, 0x6c, byte(flags >> 8), byte(nonce)})
+	j := 0
+	for at, v := range data {
+		i := at + 1
+		x := s[i]
+		j += int(x)
+		y := s[j&255]
+		s[i] = y
+		data[at] = v ^ s[(int(y)*2)&255]
+	}
+	gorgonMix(data)
+	return hex.EncodeToString(join([]byte{0x84, 4, byte(nonce), byte(nonce >> 8), byte(flags), byte(flags >> 8)}, data))
+}
+
 // fullMobileGorgon is the full-mobile Gorgon (spec §2.2). Same shape as
 // legacy, but the code is 0x00030a04 and the keystream is real RC4 from
 // the standard library — not the assignment-not-swap KSA.

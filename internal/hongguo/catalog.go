@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -270,12 +271,84 @@ func Search(ctx context.Context, keyword string, page int) (*Page, error) {
 	return nil, appErr
 }
 
+// searchCursor is the app search pagination state for one keyword: the
+// next page must be requested with the previous response's next_offset
+// plus its search_id/passback, or the service reshuffles the top
+// results instead of paging (verified live 2026-12-11: offset alone
+// repeats page 1; with the cursor pages are disjoint). The first page
+// returns fewer than count items and next_offset=6, so deriving
+// offset=(page-1)*20 both skips results and repeats them.
+type searchCursor struct {
+	nextOffset int
+	searchID   string
+	passback   string
+	expires    time.Time
+}
+
+var (
+	searchCursorMu sync.Mutex
+	searchCursors  = map[string]searchCursor{}
+)
+
+func searchCursorKey(keyword string, page int) string {
+	return keyword + "\x00" + strconv.Itoa(page)
+}
+
+func loadSearchCursor(keyword string, page int) (searchCursor, bool) {
+	searchCursorMu.Lock()
+	defer searchCursorMu.Unlock()
+	c, ok := searchCursors[searchCursorKey(keyword, page)]
+	if !ok || time.Now().After(c.expires) {
+		return searchCursor{}, false
+	}
+	return c, true
+}
+
+func storeSearchCursor(keyword string, page int, c searchCursor) {
+	searchCursorMu.Lock()
+	defer searchCursorMu.Unlock()
+	if len(searchCursors) > 64 {
+		now := time.Now()
+		for k, v := range searchCursors {
+			if now.After(v.expires) {
+				delete(searchCursors, k)
+			}
+		}
+	}
+	c.expires = time.Now().Add(10 * time.Minute)
+	searchCursors[searchCursorKey(keyword, page)] = c
+}
+
 // searchViaApp queries the signed app search API
-// (/reading/bookapi/search/tab/v). Only the 综合 tab (tab_type 11) carries
-// drama results; the other tabs (漫剧/社区/影视/小说/用户/听书） and the
-// non-drama cells inside it (show_type 462/572/612: series headers, posts,
-// other versions) have no video_data and are skipped.
+// (/reading/bookapi/search/tab/v), following the response cursor
+// (next_offset + search_id + passback) from page to page. Only the
+// 综合 tab (tab_type 11) carries drama results; the other tabs
+// (漫剧/社区/影视/小说/用户/听书） and the non-drama cells inside it
+// (show_type 462/572/612: series headers, posts, other versions) have
+// no video_data and are skipped. Jumping straight to a later page
+// without a cached cursor walks the chain from page 1.
 func searchViaApp(ctx context.Context, keyword string, page int) (*Page, error) {
+	if page == 1 {
+		return fetchAppSearchPage(ctx, keyword, 1, searchCursor{})
+	}
+	if cursor, ok := loadSearchCursor(keyword, page); ok {
+		return fetchAppSearchPage(ctx, keyword, page, cursor)
+	}
+	var cursor searchCursor
+	for p := 1; p < page; p++ {
+		if _, err := fetchAppSearchPage(ctx, keyword, p, cursor); err != nil {
+			return nil, err
+		}
+		next, ok := loadSearchCursor(keyword, p+1)
+		if !ok {
+			break
+		}
+		cursor = next
+	}
+	return fetchAppSearchPage(ctx, keyword, page, cursor)
+}
+
+func fetchAppSearchPage(ctx context.Context, keyword string, page int, cursor searchCursor) (*Page, error) {
 	params := url.Values{}
 	params.Set("query", keyword)
 	params.Set("count", "20")
@@ -283,7 +356,13 @@ func searchViaApp(ctx context.Context, keyword string, page int) (*Page, error) 
 	params.Set("bookshelf_search_plan", "4")
 	params.Set("use_correct", "true")
 	params.Set("user_is_login", "0")
-	params.Set("offset", strconv.Itoa((page-1)*20))
+	params.Set("offset", strconv.Itoa(cursor.nextOffset))
+	if cursor.searchID != "" {
+		params.Set("search_id", cursor.searchID)
+	}
+	if cursor.passback != "" {
+		params.Set("passback", cursor.passback)
+	}
 	body, err := signedGetJSON(ctx, appAPIBase+"/reading/bookapi/search/tab/v", params)
 	if err != nil {
 		return nil, fmt.Errorf("App 搜索失败：%w", err)
@@ -291,9 +370,12 @@ func searchViaApp(ctx context.Context, keyword string, page int) (*Page, error) 
 	var payload struct {
 		Code flexString `json:"code"`
 		Tabs []struct {
-			TabType int  `json:"tab_type"`
-			HasMore bool `json:"has_more"`
-			Data    []struct {
+			TabType    int    `json:"tab_type"`
+			HasMore    bool   `json:"has_more"`
+			NextOffset int    `json:"next_offset"`
+			SearchID   string `json:"search_id"`
+			Passback   string `json:"passback"`
+			Data       []struct {
 				BookID    string `json:"book_id"`
 				VideoData []struct {
 					SeriesID string  `json:"series_id"`
@@ -318,6 +400,9 @@ func searchViaApp(ctx context.Context, keyword string, page int) (*Page, error) 
 		}
 		if tab.HasMore {
 			out.TotalPages = page + 1
+			storeSearchCursor(keyword, page+1, searchCursor{
+				nextOffset: tab.NextOffset, searchID: tab.SearchID, passback: tab.Passback,
+			})
 		}
 		for _, item := range tab.Data {
 			if len(item.VideoData) == 0 {
