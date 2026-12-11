@@ -3,6 +3,7 @@ package hongguo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -10,6 +11,27 @@ import (
 	"testing"
 	"time"
 )
+
+// pickPlayableSeries returns the first search result with a substantial
+// episode list. The top search hit can be a one-episode item with no
+// playback info, which made the live probe fail on healthy routes.
+func pickPlayableSeries(ctx context.Context, items []Series) (*Detail, error) {
+	var lastErr error
+	for _, it := range items {
+		d, err := Episodes(ctx, it.ID)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(d.VIDs) >= 10 {
+			return d, nil
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("no search result with >=10 episodes")
+}
 
 // go test -run Live ./internal/hongguo -v  (with SMOVIE_LIVE=1)
 func TestLive(t *testing.T) {
@@ -28,7 +50,7 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("search: %d items, first=%s %s", len(s.Items), s.Items[0].ID, s.Items[0].Title)
-	d, err := Episodes(ctx, s.Items[0].ID)
+	d, err := pickPlayableSeries(ctx, s.Items)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +253,7 @@ func TestLiveContract(t *testing.T) {
 	}
 	summary.SearchCount = len(s.Items)
 
-	d, err := Episodes(ctx, s.Items[0].ID)
+	d, err := pickPlayableSeries(ctx, s.Items)
 	if err != nil || len(d.VIDs) == 0 {
 		summary.Errors = append(summary.Errors, "episodes")
 		t.Fatalf("episodes failed: %v", err)
