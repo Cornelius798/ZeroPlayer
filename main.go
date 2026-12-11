@@ -194,8 +194,14 @@ type app struct {
 	// segmented so movement inside it counts, not just entry;
 	// the time guards the pointer parked at the top when the
 	// chrome hides: that is not a slide-in.
-	chromeHiddenAt     time.Time
-	topSegment         int
+	chromeHiddenAt time.Time
+	topSegment     int
+	// topBarHovered keeps the chrome up while the pointer rests
+	// in the compact title bar: the player page sees no movement
+	// there, so its idle timer would hide the bar under the
+	// pointer. chromeKeepAlive marks the repeating wake.
+	topBarHovered      bool
+	chromeKeepAlive    bool
 	compactSaved       bool
 	compactSavedBounds mygo.Rectangle
 	compactSavedOnTop  bool

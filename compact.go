@@ -483,8 +483,18 @@ func (a *app) compactTitleBar(c *ui.Context) {
 	}
 	a.topSegment = -1
 	bar := c.TitleBar()
-	t := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(navHeight).AlignItems(ui.Center).
+	t := ui.Row(c.Key("compact-title-bar")).Absolute().Top(0).Left(0).Right(0).Height(navHeight).AlignItems(ui.Center).
 		Padding(0, bar.Right+12, 0, bar.Left+12).DragWindow()
+	// The pointer resting in the bar keeps the chrome up, as
+	// resting on the bottom bar does in the player page.
+	hovered := t.Hovered()
+	if hovered && !a.topBarHovered {
+		a.tellPlayer("smovie.wake", nil)
+	}
+	a.topBarHovered = hovered
+	if hovered {
+		a.keepChromeAlive()
+	}
 	t.LinearGradient(ui.LinearGradient{Angle: 180, From: rgba(10, 10, 10, 160), To: rgba(10, 10, 10, 0)})
 	t.Children(func() {
 		// What is playing, at the top left: display only — episode
@@ -510,6 +520,31 @@ func (a *app) compactTitleBar(c *ui.Context) {
 			a.compactWindowControls(c)
 		}
 	})
+}
+
+// keepChromeAlive wakes the player page every second while the
+// pointer rests in the compact title bar, so its idle timer does
+// not hide the chrome under the pointer. It stops when the
+// pointer leaves, compact mode ends, or the chrome hides anyway.
+func (a *app) keepChromeAlive() {
+	if a.chromeKeepAlive || a.win == nil {
+		return
+	}
+	a.chromeKeepAlive = true
+	var tick func()
+	tick = func() {
+		time.AfterFunc(time.Second, func() {
+			a.win.Update(func() {
+				if a.topBarHovered && a.compactMode && a.chromeVisible {
+					a.tellPlayer("smovie.wake", nil)
+					tick()
+				} else {
+					a.chromeKeepAlive = false
+				}
+			})
+		})
+	}
+	tick()
 }
 
 // compactWindowControls renders the minimize, maximize/restore and close
