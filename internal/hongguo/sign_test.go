@@ -1032,7 +1032,7 @@ func TestResolvePlayV5VideoTabRecovery(t *testing.T) {
 			ts, _ := strconv.ParseUint(req.Header.Get("x-khronos"), 10, 32)
 			bh := md5.Sum(nil)
 			if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, sm3([]byte(req.URL.RawQuery))), bh[:]), le32(uint32(ts))) & 15) {
-				t.Error("GET digest must sign MD5(empty) with a supported v5 branch (5 or 12)")
+				t.Error("GET digest must sign MD5(empty) with a supported v5 selector")
 			}
 			vid := q.Get("video_id")
 			if vid != "123" && vid != "456" {

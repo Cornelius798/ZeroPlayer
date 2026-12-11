@@ -855,11 +855,22 @@ func TestTHLPortVsProductionMedusa(t *testing.T) {
 				t.Errorf("%s: shared field %d differs: prod varint=%d bytes=%x, thl varint=%d bytes=%x", g.name, num, p.varint, p.bytes, th.varint, th.bytes)
 			}
 		}
-		// Field 13 must differ: different head (different F13 branch
-		// tables) and different check word (production 12-byte
-		// signingChecksum vs THL 8-byte rawChecksum).
-		if hex.EncodeToString(pf[13].bytes) == hex.EncodeToString(tf[13].bytes) {
-			t.Errorf("%s: field 13 unexpectedly identical", g.name)
+		// Field 13 must now be identical: since the full 16-selector
+		// merge (2026-12-11) production computes the same SDK head and
+		// SDK tail as THL for every selector except 12, whose
+		// production tail deliberately remains the long-standing
+		// signingChecksum word (heads still match). None of the three
+		// oracle groups selects 12, so all three compare fully equal —
+		// an independent cross-check of the merged implementation.
+		if nibble := f13RawNibble(qh, bh[:], g.ts); nibble == 12 {
+			if hex.EncodeToString(pf[13].bytes[:16]) != hex.EncodeToString(tf[13].bytes[:16]) {
+				t.Errorf("%s: field 13 head differs from THL", g.name)
+			}
+			if hex.EncodeToString(pf[13].bytes[16:]) == hex.EncodeToString(tf[13].bytes[16:]) {
+				t.Errorf("%s: selector-12 tail unexpectedly equals SDK/THL tail", g.name)
+			}
+		} else if hex.EncodeToString(pf[13].bytes) != hex.EncodeToString(tf[13].bytes) {
+			t.Errorf("%s: field 13 differs from THL: prod %x thl %x", g.name, pf[13].bytes, tf[13].bytes)
 		}
 		if got := pf[13].bytes; hex.EncodeToString(got) != hex.EncodeToString(f13prod) {
 			t.Errorf("%s: production field 13 != hashF13Profile output", g.name)

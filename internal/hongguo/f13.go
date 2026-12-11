@@ -2,8 +2,11 @@
 // F13 — the branch selector and field-13 digest of the Hongguo signing
 // protocol (spec §6.1). The 20-byte digest of (query hash, body MD5,
 // timestamp) goes into Medusa field 13, and it is also the branch
-// selector: only some F13 variants are implemented, so the signer bumps
-// `_rticket` until the request lands on one it implements. This file is
+// selector: the V5 generation implements all 16 variants (f13_full.go,
+// f13_table.go), so V5 requests use their natural selector and never
+// bump `_rticket`. The legacy generation is a different parameter set
+// that still only emits branch 0, so the legacy signer bumps
+// `_rticket` until the request lands on branch 0. This file is
 // our own implementation, written from the spec; the round table, the
 // six legacy seed/row tables and the V5 constants are ByteDance wire
 // facts, the implementation is ours.
@@ -13,7 +16,8 @@
 //  1. Raw nibble: a triple IV chain over (query hash, body, timestamp),
 //     masked to 4 bits. Legacy accepts only branch 0
 //     (`signingBranch`, ≤128 `_rticket` tries in signedAPIRequest); V5
-//     accepts raw nibble 5 or 12 (≤1024 tries). "Branch 12" is a
+//     implements all 16 raw-nibble variants and never searches.
+//     "Branch 12" is a
 //     misnomer — 12 is a raw nibble value, not a branch: nibble 12 maps
 //     to branch 0 under signingBranch, and to table index 4 below.
 //  2. `hashF13Profile`: index = (nibble * 171) >> 9, one of six legacy
@@ -123,8 +127,10 @@ func hashF13(q, body []byte, ts uint32) []byte {
 }
 
 // hashF13Profile is the field-13 digest: 16 bytes plus a little-endian
-// checksum word. For V5 with raw nibble 5, variant 5 takes the MD5-style
-// head in f13_v5.go instead; every other case uses the path below.
+// checksum word. For V5, variant 5 takes the MD5-style head in
+// f13_v5.go, variant 12 takes the SHA-style path below (keeping its
+// long-standing tail), and every other variant takes f13V5HeadFull
+// (f13_full.go) with the SDK tail.
 func hashF13Profile(q, body []byte, ts uint32, v5 bool) []byte {
 	nibble := f13RawNibble(q, body, ts)
 	if v5 && nibble == 5 {
@@ -133,6 +139,10 @@ func hashF13Profile(q, body []byte, ts uint32, v5 bool) []byte {
 		copy(qh[:], q)
 		copy(bh[:], body)
 		head := f13V5HeadMD5(qh, bh, ts)
+		return join(head[:], f13V5Tail(head))
+	}
+	if v5 && nibble != 12 {
+		head := f13V5HeadFull(nibble, q, body, ts)
 		return join(head[:], f13V5Tail(head))
 	}
 

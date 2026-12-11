@@ -52,7 +52,9 @@ func signedRequest(ctx context.Context, api string, payload []byte, dev *device,
 }
 
 // The signed bytes must be exactly the bytes sent in the URL and POST body.
-// Search ticket values until Medusa uses the supported branch, as upstream does.
+// Legacy generation only: search ticket values until Medusa uses branch
+// 0, the only legacy branch implemented. (V5 implements all 16
+// selectors and does not search; see f13_full.go.)
 func signedAPIRequest(ctx context.Context, method, api string, params url.Values, payload []byte, dev *device, now time.Time) (*http.Request, error) {
 	prof := activeProfile()
 	q := url.Values{}

@@ -12,7 +12,6 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -78,7 +77,7 @@ func mobileVideoPayloadForAPI(vid, api string) []byte {
 }
 
 // Compress before signing: the server verifies the transmitted gzip bytes.
-// Only the ticket is adjusted to select supported v5 digest branch 12.
+// All 16 F13 selectors are implemented, so the ticket is used as-is.
 func signedMobileRequest(ctx context.Context, payload []byte, dev *device, now time.Time) (*http.Request, error) {
 	return signedMobileRequestURL(ctx, primaryMobileVideoAPI(activeProfile().raw.Playback), payload, dev, now)
 }
@@ -143,37 +142,32 @@ func signedMobileAPIRequest(ctx context.Context, method, api string, params url.
 	}
 	ts := uint32(now.Unix())
 	bh := md5.Sum(body)
-	for n := 0; n < 1024; n++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
-		query := strings.ReplaceAll(q.Encode(), "+", "%20")
-		qh := sm3([]byte(query))
-		if !f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
-			continue
-		}
-		req, err := http.NewRequestWithContext(ctx, method, api+"?"+query, bytes.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-		for k, v := range map[string]string{
-			"User-Agent": pb.MobileUA,
-			"Accept":     "application/json",
-			"x-khronos":  strconv.FormatUint(uint64(ts), 10),
-			"x-helios":   heliosWithLicense(ts, random32(), m5.License),
-			"x-medusa":   buildMobileMedusa(query, body, ts, dev, signingNonce, signingStarted, random32),
-		} {
-			req.Header.Set(k, v)
-		}
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/json; charset=utf-8")
-			req.Header.Set("Content-Encoding", "gzip")
-			req.Header.Set("x-ss-stub", strings.ToUpper(hex.EncodeToString(bh[:])))
-		}
-		return req, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return nil, errors.New("无法生成播放请求签名")
+	// All 16 F13 selectors are implemented: use the natural ticket,
+	// no _rticket search.
+	q.Set("_rticket", strconv.FormatInt(now.UnixMilli(), 10))
+	query := strings.ReplaceAll(q.Encode(), "+", "%20")
+	req, err := http.NewRequestWithContext(ctx, method, api+"?"+query, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range map[string]string{
+		"User-Agent": pb.MobileUA,
+		"Accept":     "application/json",
+		"x-khronos":  strconv.FormatUint(uint64(ts), 10),
+		"x-helios":   heliosWithLicense(ts, random32(), m5.License),
+		"x-medusa":   buildMobileMedusa(query, body, ts, dev, signingNonce, signingStarted, random32),
+	} {
+		req.Header.Set(k, v)
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		req.Header.Set("Content-Encoding", "gzip")
+		req.Header.Set("x-ss-stub", strings.ToUpper(hex.EncodeToString(bh[:])))
+	}
+	return req, nil
 }
 
 var mobileSbox = unhex(

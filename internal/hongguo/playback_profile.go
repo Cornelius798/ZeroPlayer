@@ -81,22 +81,13 @@ func signedFullMobileRequest(ctx context.Context, payload []byte, dev *device, n
 	body := compressed.Bytes()
 	ts := uint32(now.Unix())
 	bh := md5.Sum(body)
-	var query string
-	var qh []byte
-	for n := 0; n < 1024; n++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
-		query = strings.ReplaceAll(q.Encode(), "+", "%20")
-		qh = sm3([]byte(query))
-		if f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
-			break
-		}
-		if n == 1023 {
-			return nil, errors.New("无法生成 SDK 请求摘要")
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	// All 16 F13 selectors are implemented: natural ticket, no search.
+	q.Set("_rticket", strconv.FormatInt(now.UnixMilli(), 10))
+	query := strings.ReplaceAll(q.Encode(), "+", "%20")
+	qh := sm3([]byte(query))
 	proof := hashF13Profile(qh, bh[:], ts, true)
 	medusa := buildFullMobileMedusa(q, ts, dev, now, qh, proof)
 	var checksum uint64
@@ -214,22 +205,13 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 	ts := uint32(now.Unix())
 	q.Set("ts", strconv.FormatUint(uint64(ts), 10))
 	bh := md5.Sum(payload)
-	var query string
-	var qh []byte
-	for n := 0; n < 1024; n++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		q.Set("_rticket", strconv.FormatInt(now.UnixMilli()+int64(n), 10))
-		query = strings.ReplaceAll(q.Encode(), "+", "%20")
-		qh = sm3([]byte(query))
-		if f13V5Supported(signingIV(signingIV(signingIV(0x20230928, qh), bh[:]), le32(ts)) & 15) {
-			break
-		}
-		if n == 1023 {
-			return nil, errors.New("无法生成 SDK 请求摘要")
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	// All 16 F13 selectors are implemented: natural ticket, no search.
+	q.Set("_rticket", strconv.FormatInt(now.UnixMilli(), 10))
+	query := strings.ReplaceAll(q.Encode(), "+", "%20")
+	qh := sm3([]byte(query))
 	proof := hashF13Profile(qh, bh[:], ts, true)
 	medusa := buildFullMobileMedusa(q, ts, dev, now, qh, proof)
 
@@ -238,20 +220,20 @@ func signedSingleVideoModelRequest(ctx context.Context, vid string, dev *device,
 		return nil, errors.New("SDK 请求格式无效")
 	}
 	for k, v := range map[string]string{
-		"Content-Type":       "application/json; charset=UTF-8",
-		"Accept":             "application/json; charset=utf-8,application/x-protobuf",
-		"User-Agent":         pb.PlaybackUA,
-		"x-xs-from-web":      "0",
-		"sdk-version":        "2",
+		"Content-Type":         "application/json; charset=UTF-8",
+		"Accept":               "application/json; charset=utf-8,application/x-protobuf",
+		"User-Agent":           pb.PlaybackUA,
+		"x-xs-from-web":        "0",
+		"sdk-version":          "2",
 		"passport-sdk-version": "50561",
-		"x-khronos":          strconv.FormatUint(uint64(ts), 10),
-		"x-ss-req-ticket":    q.Get("_rticket"),
-		"x-ss-stub":          strings.ToUpper(hex.EncodeToString(bh[:])),
-		"x-gorgon":           fullMobileGorgon(query, payload, ts, uint16(random32())),
-		"x-helios":           heliosWithLicense(ts, random32(), m5.License),
-		"x-medusa":           medusa,
-		"x-argus":            playbackArgus(query, payload, ts, random32()),
-		"x-ladon":            playbackLadon(ts, firstNonEmpty(q.Get("aid"), "8662"), random32()),
+		"x-khronos":            strconv.FormatUint(uint64(ts), 10),
+		"x-ss-req-ticket":      q.Get("_rticket"),
+		"x-ss-stub":            strings.ToUpper(hex.EncodeToString(bh[:])),
+		"x-gorgon":             fullMobileGorgon(query, payload, ts, uint16(random32())),
+		"x-helios":             heliosWithLicense(ts, random32(), m5.License),
+		"x-medusa":             medusa,
+		"x-argus":              playbackArgus(query, payload, ts, random32()),
+		"x-ladon":              playbackLadon(ts, firstNonEmpty(q.Get("aid"), "8662"), random32()),
 	} {
 		req.Header.Set(k, v)
 	}

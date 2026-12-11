@@ -69,12 +69,14 @@ func TestF13V5Variant12Unchanged(t *testing.T) {
 }
 
 func TestF13V5Supported(t *testing.T) {
-	for _, v := range []uint32{5, 12} {
+	// All 16 selectors are implemented since the full-selector merge
+	// (f13_full.go, f13_table.go); only out-of-nibble values are not.
+	for v := uint32(0); v < 16; v++ {
 		if !f13V5Supported(v) {
 			t.Fatalf("variant %d should be supported", v)
 		}
 	}
-	for _, v := range []uint32{0, 1, 4, 6, 11, 13, 15} {
+	for _, v := range []uint32{16, 17, 255} {
 		if f13V5Supported(v) {
 			t.Fatalf("variant %d should not be supported", v)
 		}

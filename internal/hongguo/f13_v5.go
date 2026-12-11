@@ -4,21 +4,23 @@
 // (Apache-2.0; lineage margbug01/openhongguo v0.4.2), which implements the
 // v04.10.03 SDK's field-13 digests. The SDK selects one of 16 digests by a
 // nibble derived from the query/body/timestamp; this package implements
-// variants 5 (f13V5HeadMD5, this file) and 12 (f13V5HeadSHA, the existing
-// SHA-style head in sign.go hashF13Profile). The _rticket search accepts
-// either variant, so a request whose ticket selects 5 no longer has to wait
-// for a 12.
+// all 16 variants: 5 (f13V5HeadMD5, this file), 12 (the SHA-style head
+// in f13.go hashF13Profile) and the other 14 in f13_full.go /
+// f13_table.go, reversed 2026-12-11. Requests use their natural
+// selector; the V5 signer no longer searches `_rticket`.
 //
 // Variant 5 was verified against MyDouyin's SDK-captured vectors
 // (internal/hg/hgsign/testdata/medusa_v5.tsv rows 0 and 4, which select
 // variant 5); see f13_v5_test.go TestF13V5Variant5Golden.
 //
 // Note the tails differ by variant by design: variant 12 keeps our
-// long-standing sumMD5-based tail (signingChecksum, sign.go), which the
+// long-standing sumMD5-based tail (signingChecksum, f13.go), which the
 // server accepts live even though it differs from the SDK's f13V5Tail —
 // verified by direct comparison (variant-12 head byte-identical, tail
-// differs, live playback passes). Variant 5 uses the SDK's f13V5Tail, as
-// the SDK does, so its full 20-byte output matches the captured vectors.
+// differs, live playback passes). Every other variant uses the SDK's
+// f13V5Tail, as the SDK does, so their full 20-byte output matches the
+// captured vectors. Do not "unify" variant 12 onto the SDK tail without
+// a live acceptance test.
 package hongguo
 
 import (
@@ -27,11 +29,13 @@ import (
 )
 
 // f13V5Supported reports whether this package implements the V5 field-13
-// variant a request's _rticket selects.
-func f13V5Supported(variant uint32) bool { return variant == 5 || variant == 12 }
+// variant a request's _rticket selects. All 16 selectors are
+// implemented (f13_full.go, f13_table.go), so this is always true for a
+// nibble; it remains as the dispatch predicate for tests and callers.
+func f13V5Supported(variant uint32) bool { return variant < 16 }
 
 // f13V5Variant picks which field-13 digest a request uses, from the same
-// inputs the _rticket search uses (query SM3, body MD5, timestamp).
+// inputs the selector uses (query SM3, body MD5, timestamp).
 func f13V5Variant(qh, bh []byte, ts uint32) uint32 {
 	return signingIV(signingIV(signingIV(0x20230928, qh), bh), le32(ts)) & 15
 }
