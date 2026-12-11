@@ -158,6 +158,15 @@ func (a *app) setCompactMode(on bool) {
 	if on == a.compactMode || a.win == nil {
 		return
 	}
+	if !on && a.playerFull {
+		// Full screen over compact mode: leaving compact first
+		// leaves full screen, landing back in the compact window
+		// at its dragged size; a second leave exits compact.
+		// Restoring the saved bounds under a fullscreen window
+		// would lose that size.
+		a.setPlayerFull(false)
+		return
+	}
 	if on && (a.player == nil || a.page != "watch" || a.detail == nil || a.current < 0) {
 		return // nothing playing to watch compactly
 	}
@@ -185,6 +194,13 @@ func (a *app) setCompactMode(on bool) {
 		a.compactEpisodes = false
 		a.compactPanelW = 0
 		a.compactMode = true
+		// The title bar's buttons start shown, then follow the
+		// player controls: wake the page so its idle timer hides
+		// them with the bottom bar even if the pointer never moves
+		// (compact entered by the P key).
+		a.chromeVisible = true
+		a.topSegment = -1
+		a.tellPlayer("smovie.wake", nil)
 		w, h := compactEntrySize(a.compactAspect())
 		if w > 0 && h > 0 {
 			a.compactResizing = true
@@ -432,24 +448,56 @@ func (a *app) compactEpisodePanel(c *ui.Context, h float32) {
 }
 
 // compactTitleBar is the slim title bar floating over the player in
-// compact mode: the drag handle, a back button, and the window
-// controls. The video beneath keeps click-to-play; only this strip
+// compact mode: the drag handle, what is playing at the top left,
+// and the window controls at the top right — the close button
+// leaves compact mode for the watch page, so there is no back
+// button. The whole bar hides with the player page's bottom bar
+// when the pointer idles (see chromeVisible), leaving only the
+// picture. The video beneath keeps click-to-play; only this strip
 // drags the window.
 func (a *app) compactTitleBar(c *ui.Context) {
+	if !a.chromeVisible {
+		// Controls hidden: only the picture. The strip still spans
+		// the top as the drag area, in segments so pointer
+		// movement inside it wakes the chrome — the player page
+		// never sees that movement, as the strip is the window's
+		// own. A parked pointer stays in one segment and does not
+		// wake it.
+		seg := -1
+		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(navHeight).Children(func() {
+			for i := range 32 {
+				if ui.Box(c.Key(i)).Grow(1).Height(navHeight).DragWindow().Hovered() {
+					seg = i
+				}
+			}
+		})
+		if seg >= 0 && seg != a.topSegment && time.Since(a.chromeHiddenAt) > 300*time.Millisecond {
+			a.win.Update(func() {
+				a.chromeVisible = true
+				a.tellPlayer("smovie.wake", nil)
+				a.win.Invalidate()
+			})
+		}
+		a.topSegment = seg
+		return
+	}
+	a.topSegment = -1
 	bar := c.TitleBar()
 	t := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(navHeight).AlignItems(ui.Center).
 		Padding(0, bar.Right+12, 0, bar.Left+12).DragWindow()
 	t.LinearGradient(ui.LinearGradient{Angle: 180, From: rgba(10, 10, 10, 160), To: rgba(10, 10, 10, 0)})
 	t.Children(func() {
-		back := ui.ButtonBase(c.Key("compact-back")).Size(32, 32).Radius(16).Center().Label("返回主界面").Tooltip("返回主界面")
-		back.Background(withAlpha(colorWhite, uint8(30*b2f(back.Hovered()))))
-		back.Children(func() { ui.Icon(c, iconBack).Size(18, 18).TextColor(colorWhite) })
-		if back.Clicked() {
-			if a.compactEpisodes {
-				a.setCompactEpisodes(false)
-			} else {
-				a.setCompactMode(false)
-			}
+		// What is playing, at the top left: display only — episode
+		// selection stays with the bottom bar's 选集 chip.
+		s := a.series
+		if a.detail != nil {
+			s = &a.detail.Series
+		}
+		if s != nil {
+			ui.Text(c, a.episodeTitle(*s)).Grow(1).MinWidth(0).Margin(0, 12, 0, 0).
+				FontSize(15).FontWeight(600).TextColor(colorWhite).MaxLines(1)
+		} else {
+			ui.Spacer(c)
 		}
 		// Episode selection stays inside compact mode, through the
 		// bottom bar's 选集 chip (see openDrawerTab): it opens the
@@ -458,7 +506,6 @@ func (a *app) compactTitleBar(c *ui.Context) {
 		// list, not the series tab; picking an episode plays it in
 		// compact mode and the panel closes. The old top-left
 		// 选集 button is gone — it duplicated the chip.
-		ui.Spacer(c)
 		if a.showsCustomWindowControls() {
 			a.compactWindowControls(c)
 		}

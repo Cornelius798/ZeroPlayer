@@ -71,7 +71,12 @@ func TestPlayerPageHasCompact(t *testing.T) {
 		// black bars; the handler puts a compact class on the body, and the
 		// frozen frame uses the same fit.
 		`body.compact video{object-fit:cover}`, `document.body.classList.toggle('compact', !!on)`,
-		`(isCompact ? Math.max : Math.min)(W / v.videoWidth, H / v.videoHeight)`} {
+		`(isCompact ? Math.max : Math.min)(W / v.videoWidth, H / v.videoHeight)`,
+		// The controls' show/hide goes through setActive, which
+		// reports changes to the app so the compact title bar's
+		// buttons follow the bottom bar.
+		`function setActive(on)`, `post('/chrome?to=' + (on ? 'on' : 'off'));`,
+		`wake: () => wake(),`} {
 		if !strings.Contains(playerHTML, want) {
 			t.Errorf("player page lacks %q", want)
 		}
@@ -129,10 +134,13 @@ func TestPlayerPageBarLayout(t *testing.T) {
 func TestClearAndDrawerEndpoints(t *testing.T) {
 	var clearGot, drawerGot string
 	var clearCalled, drawerCalled bool
+	var chromeGot bool
+	var chromeCalled bool
 	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
 	srv, err := startMediaServer(lib, playerEvents{
 		clear:  func(to string) { clearCalled = true; clearGot = to },
 		drawer: func(tab string) { drawerCalled = true; drawerGot = tab },
+		chrome: func(on bool) { chromeCalled = true; chromeGot = on },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +182,27 @@ func TestClearAndDrawerEndpoints(t *testing.T) {
 	}
 	if ok, _ := call("/drawer?tab=nope", &drawerCalled, &drawerGot); ok {
 		t.Fatalf("drawer event called for a bad value, want ignored")
+	}
+	// The controls' show/hide is reported for the compact title bar.
+	chromeCall := func(path string) (bool, bool) {
+		chromeCalled, chromeGot = false, false
+		if st := post(path); st != http.StatusNoContent {
+			t.Fatalf("POST %s: status %d, want 204", path, st)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for !chromeCalled && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		return chromeCalled, chromeGot
+	}
+	if ok, on := chromeCall("/chrome?to=on"); !ok || !on {
+		t.Fatalf("chrome event: called %v on %v, want true true", ok, on)
+	}
+	if ok, on := chromeCall("/chrome?to=off"); !ok || on {
+		t.Fatalf("chrome event: called %v on %v, want true false", ok, on)
+	}
+	if ok, _ := chromeCall("/chrome?to=nope"); ok {
+		t.Fatalf("chrome event called for a bad value, want ignored")
 	}
 }
 

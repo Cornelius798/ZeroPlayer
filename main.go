@@ -182,8 +182,20 @@ type app struct {
 	// right there and the panel closes. compactPanelW is the
 	// panel's width while it is open, fixed when it opens so the
 	// window widening and the aspect snap agree on it.
-	compactEpisodes    bool
-	compactPanelW      float32
+	compactEpisodes bool
+	compactPanelW   float32
+	// chromeVisible is whether the player controls are showing,
+	// as the player page reports it: the compact title bar hides
+	// and shows with the bottom bar, leaving only the picture.
+	chromeVisible bool
+	// chromeHiddenAt and topSegment wake the compact chrome when
+	// the pointer moves in the top strip, which the player page
+	// never sees (it is the window's drag area). The strip is
+	// segmented so movement inside it counts, not just entry;
+	// the time guards the pointer parked at the top when the
+	// chrome hides: that is not a slide-in.
+	chromeHiddenAt     time.Time
+	topSegment         int
 	compactSaved       bool
 	compactSavedBounds mygo.Rectangle
 	compactSavedOnTop  bool
@@ -756,6 +768,24 @@ func (a *app) compact(to string) {
 	})
 }
 
+// chrome is the player page reporting whether its controls are
+// showing, so the compact title bar's buttons follow the bottom
+// bar's show/hide.
+func (a *app) chrome(on bool) {
+	if a.win == nil {
+		return
+	}
+	a.win.Update(func() {
+		if a.chromeVisible != on {
+			a.chromeVisible = on
+			if !on {
+				a.chromeHiddenAt = time.Now()
+			}
+			a.win.Invalidate()
+		}
+	})
+}
+
 // clear is the player page's request for 清屏： "on", "off" or
 // "toggle". On, the watch page shows only the picture; off brings the
 // top strip and the drawer back. The player page hides its own bar
@@ -853,8 +883,17 @@ func (a *app) openDrawerTab(tab string) {
 		// tabs have no UI here (the 评论 chip is hidden in compact
 		// mode), so they do nothing. The watch drawer's state is
 		// left alone — it is still there when compact mode exits.
+		// In full screen over compact mode the compact panel is
+		// not drawn and widening the window would fight the
+		// fullscreen bounds, so 选集 toggles the fullscreen panel
+		// beside the player instead.
 		if tab == "episodes" {
 			a.win.Update(func() {
+				if a.playerFull {
+					a.setFullPanel(!a.fullPanel)
+					a.win.Invalidate()
+					return
+				}
 				if !a.compactEpisodes {
 					a.panelSeasons = false
 				}
@@ -897,13 +936,14 @@ func (a *app) setFullPanel(on bool) {
 }
 
 // setPlayerFull shows the player alone over the whole screen, or leaves
-// that. It runs on the main thread.
+// that. It runs on the main thread. Compact mode stays on underneath:
+// full screen is only the window filling the screen, so leaving it
+// lands back in the compact window at the size the user dragged it
+// to, not on the watch page. The view draws fullPlayer while
+// playerFull is set, whichever mode is underneath.
 func (a *app) setPlayerFull(on bool) {
 	if on == a.playerFull || on && a.page != "watch" {
 		return
-	}
-	if on && a.compactMode {
-		a.setCompactMode(false)
 	}
 	a.playerFull = on
 	a.setFullPanel(false)
@@ -964,7 +1004,7 @@ func main() {
 		},
 	})
 	a = newApp()
-	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab})
+	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab, chrome: a.chrome})
 	if err != nil {
 		log.Fatal(err)
 	}

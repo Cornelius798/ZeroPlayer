@@ -68,6 +68,10 @@ type playerEvents struct {
 	// drawer asks for the drawer on a tab: "episodes", "info",
 	// "comments" or "rec" — the 评论/选集 chips in the bottom bar.
 	drawer func(tab string)
+	// chrome reports whether the player controls are showing (the
+	// pointer is active), so the compact title bar's buttons hide
+	// and show with the bottom bar.
+	chrome func(on bool)
 }
 
 // mediaServer serves the player page and the decrypted episodes to the
@@ -239,6 +243,15 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		case "episodes", "info", "comments", "rec":
 			if s.events.drawer != nil {
 				s.events.drawer(tab)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /chrome", func(w http.ResponseWriter, r *http.Request) {
+		switch to := r.URL.Query().Get("to"); to {
+		case "on", "off":
+			if s.events.chrome != nil {
+				s.events.chrome(to == "on")
 			}
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -576,6 +589,10 @@ body.nodm #dmb{opacity:.45}
 body.full.hostfs #ftitle:not(:empty){display:block}
 body.full.active #ftitle{opacity:1;pointer-events:auto}
 #ftitle:hover{background:rgba(64,64,66,.78)}
+/* Full screen from compact mode: the title is display only, not a
+   button — episode selection stays with the bottom bar's 选集 chip. */
+body.compact #ftitle{cursor:default}
+body.compact #ftitle:hover{background:rgba(36,36,38,.62)}
 /* --- 清屏： only the picture, as MyDouyin's setClear: the bar, the side
    buttons, the full-screen title and the danmaku all go, and the cursor
    with them; a click on the picture or Escape brings them back. The
@@ -595,6 +612,11 @@ body.clear{cursor:none}
 @media (max-width:450px){ #qwrap{display:none} }
 @media (max-width:400px){ #clearbtn{display:none} }
 @media (max-width:340px){ #compact{display:none} }
+/* Compact mode is a small window by design, and stepping episodes
+   is its main control: prev/next stay, and the danmaku chip gives
+   way first instead. */
+body.compact #prevbtn:not([hidden]),body.compact #nextbtn:not([hidden]){display:flex}
+@media (max-width:760px){ body.compact #dmb{display:none} }
 </style></head>
 <body>
 <video id="v" controls playsinline preload="auto"></video>
@@ -659,6 +681,16 @@ function report(ended) {
 }
 const clock = s => { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const post = path => fetch(path, {method: 'POST'}).catch(() => {});
+// setActive shows or hides the controls, and tells the app, so the
+// compact title bar's buttons follow the bottom bar. Only changes
+// are reported: wake() runs on every pointer move.
+let chromeOn = false;
+function setActive(on) {
+  if (on === chromeOn) return;
+  chromeOn = on;
+  document.body.classList.toggle('active', on);
+  post('/chrome?to=' + (on ? 'on' : 'off'));
+}
 const show = (id, on) => { $(id).hidden = !on; };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1400); }
 const store = {
@@ -824,7 +856,7 @@ const LEAD = 0.34;
 const nextReady = () => { const n = spare.info; return n && n.ep === cur.ep + 1 && goesOn() && spareFits(n) ? n : null; };
 function goOn(next, ending) {
   report(true);
-  document.body.classList.remove('active'); clearTimeout(idleTimer);
+  setActive(false); clearTimeout(idleTimer);
   post('/step?v=' + cur.vid + '&to=ended'); // the app follows
   takeSpare(next, ending);
 }
@@ -1038,6 +1070,7 @@ function toggleClear() {
 }
 
 window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
+  wake: () => wake(),
   fullScreen: on => document.body.classList.toggle('full', !!on),
   panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS,
   clear: on => setClearUI(on),
@@ -1050,7 +1083,8 @@ window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pau
   compact: on => { const b = $('compact'); if (b) b.title = on ? '退出精简模式 (P)' : '精简模式 (P)'; document.body.classList.toggle('compact', !!on); isCompact = !!on; const cb = $('clearbtn'); if (cb) cb.hidden = !!on; const mb = $('cmbtn'); if (mb) mb.hidden = !!on; refreshNav(); } };
 
 // The title opens the panel, and keeps the controls while the pointer is on it.
-$('ftitle').onclick = () => post('/fullscreen?to=panel');
+// From compact mode it is display only.
+$('ftitle').onclick = () => { if (!isCompact) post('/fullscreen?to=panel'); };
 $('ftitle').addEventListener('mousedown', e => e.preventDefault());
 $('ftitle').addEventListener('mouseenter', () => { overBar = true; wake(); });
 $('ftitle').addEventListener('mouseleave', () => { overBar = false; wake(); });
@@ -1073,7 +1107,7 @@ onV('ended', () => {
   if (next) return goOn(next, true);
   report(true);
   if (goesOn()) {
-    document.body.classList.remove('active'); clearTimeout(idleTimer);
+    setActive(false); clearTimeout(idleTimer);
     // On to the next with no screen between: the app plays it, and the
     // page holds this frame until it shows.
     advancing = freeze();
@@ -1103,18 +1137,18 @@ $('retry').onclick = () => { show('error', false); if (cur) { post('/retry?v=' +
 // while paused.
 let idleTimer;
 function wake() {
-  document.body.classList.add('active'); clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if (!v.paused && !busy()) document.body.classList.remove('active'); }, 2500);
+  setActive(true); clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (!v.paused && !busy()) setActive(false); }, 2500);
 }
 // The controls stay while the pointer is on them, drags or a menu is open.
 let overBar = false;
 const busy = () => overBar || document.querySelector('.track.drag') || document.querySelector('.menu.open');
 ['mousemove', 'mousedown'].forEach(e => document.addEventListener(e, wake));
-document.addEventListener('mouseleave', () => { if (!v.paused && !busy()) document.body.classList.remove('active'); });
+document.addEventListener('mouseleave', () => { if (!v.paused && !busy()) setActive(false); });
 onV('pause', () => {
   if (!v.ended) report(false);
   if (advancing || (v.ended && goesOn())) return; // going on: no controls
-  clearTimeout(idleTimer); document.body.classList.add('active');
+  clearTimeout(idleTimer); setActive(true);
 });
 
 // --- keys, from the page, or from the app while its own UI has the focus ---

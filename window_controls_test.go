@@ -131,6 +131,7 @@ func TestCompactTitleBarRoundWindowControls(t *testing.T) {
 
 	a := newTestUIApp(t)
 	a.compactMode = true
+	a.chromeVisible = true // the controls are showing, as after a pointer move
 	var minClicks, maxClicks, closeClicks int
 	maximized := false
 	a.winCtl = &windowControls{
@@ -162,8 +163,8 @@ func TestCompactTitleBarRoundWindowControls(t *testing.T) {
 	if _, ok := tt.Find("选集"); ok {
 		t.Fatal("top-left 选集 button should be gone — the bottom bar's chip opens the panel")
 	}
-	if _, ok := tt.Find("返回主界面"); !ok {
-		t.Fatal("back button missing")
+	if _, ok := tt.Find("返回主界面"); ok {
+		t.Fatal("back button should be gone — the close button leaves compact mode")
 	}
 	minRect, _ := tt.Find("最小化")
 	maxRect, _ := tt.Find("最大化")
@@ -191,5 +192,15 @@ func TestCompactTitleBarRoundWindowControls(t *testing.T) {
 	}
 	if closeClicks != 1 {
 		t.Fatalf("expected 1 close click, got %d", closeClicks)
+	}
+
+	// When the player controls hide (pointer idle), the title bar's
+	// buttons hide with the bottom bar.
+	a.chromeVisible = false
+	tt.Frame()
+	for _, label := range []string{"返回主界面", "最小化", "还原", "关闭窗口"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("%s button should hide with the player controls", label)
+		}
 	}
 }
