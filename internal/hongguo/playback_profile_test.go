@@ -198,7 +198,7 @@ func TestFullProfileFailuresAreBounded(t *testing.T) {
 			// The empty case additionally runs the factor last resort:
 			// one fresh registration and one more full-envelope request.
 			wantRegisters, wantFull := 2, 1
-			if tc.name == "empty" {
+			if tc.name == "empty" || tc.name == "network" {
 				wantRegisters, wantFull = 3, 2
 			}
 			if err == nil || registers != wantRegisters || legacy != 4 || full != wantFull {

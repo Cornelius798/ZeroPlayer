@@ -17,6 +17,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"smovie/internal/drm"
@@ -250,6 +252,24 @@ func readJSONResponse(res *http.Response) ([]byte, error) {
 // SDK profiles keep fresh identities, isolated from playback. Configured
 // playback routes are filtered through routeHealth so routes returning empty
 // 200 bodies cool down instead of being hammered on every episode.
+// isTransientNetworkError reports whether err is a connection-level
+// failure (EOF, reset, timeout) worth retrying on another route or
+// host, as opposed to a signing rejection (errEmpty) or a hard
+// failure. A single dropped connection must not fail playback while
+// other routes are healthy.
+func isTransientNetworkError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ETIMEDOUT) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
 func signedJSON(ctx context.Context, api string, payload []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -270,7 +290,7 @@ func signedJSON(ctx context.Context, api string, payload []byte) ([]byte, error)
 	// Non-SDK fallback layers (v1.0.9): when every primary signed route
 	// returned an empty 200, try the extra built-in routes before giving
 	// up. They never touch the openhongguo SDK.
-	if playback && errors.Is(err, errEmpty) && ctx.Err() == nil {
+	if playback && (errors.Is(err, errEmpty) || isTransientNetworkError(err)) && ctx.Err() == nil {
 		if vid := tabVIDFromPayload(payload); vid != "" {
 			if fb, ferr := tryFallbackPlaybackRoutes(ctx, payload, vid); ferr == nil {
 				return fb, nil
@@ -483,11 +503,13 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			recordRouteSuccess("video_model_v5")
 			return body, nil
 		}
-		if !errors.Is(err, errEmpty) {
+		if !errors.Is(err, errEmpty) && !isTransientNetworkError(err) {
 			return nil, err
 		}
-		dev.singleVideoModel = false
-		recordRouteEmpty("video_model_v5")
+		if errors.Is(err, errEmpty) {
+			dev.singleVideoModel = false
+			recordRouteEmpty("video_model_v5")
+		}
 		activeRoutes = selectActiveRoutes(pb.RouteOrder)
 		if len(activeRoutes) > 0 {
 			firstRoute = activeRoutes[0]
@@ -605,7 +627,7 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 			}
 			return body, err
 		}
-		if !errors.Is(err, errEmpty) || attempt == 1 {
+		if (!errors.Is(err, errEmpty) && !isTransientNetworkError(err)) || attempt == 1 {
 			if errors.Is(err, errEmpty) {
 				if fullProfile {
 					recordRouteEmpty("v5_full")

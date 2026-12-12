@@ -479,7 +479,9 @@ func TestSignedJSONRetryBoundaries(t *testing.T) {
 		{name: "rate limited", status: 429, wantCalls: 1},
 		{name: "server error", status: 503, wantCalls: 1},
 		{name: "business response", status: 200, body: `{"code":1001}`, wantCalls: 1},
-		{name: "network error", transportErr: io.ErrUnexpectedEOF, wantCalls: 1, wantErr: io.ErrUnexpectedEOF},
+		// Network errors retry like empty 200s (fresh identity,
+		// fallback host, fallback routes), bounded the same way.
+		{name: "network error", transportErr: io.ErrUnexpectedEOF, wantCalls: 3, wantErr: io.ErrUnexpectedEOF},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			isolatePlaybackSession(t)
@@ -514,7 +516,7 @@ func TestSignedJSONRetryBoundaries(t *testing.T) {
 				t.Error(err)
 			}
 			wantRegisters := 1
-			if c.name == "empty" {
+			if c.name == "empty" || c.name == "network error" {
 				// Initial + retry + factor last-resort fresh device.
 				wantRegisters = 3
 			}
@@ -1105,7 +1107,9 @@ func TestV5VideoTabRecoveryBoundaries(t *testing.T) {
 		{name: "business rejection", status: 200, body: `{"code":110001}`, wantCalls: 2, wantRegisters: 1},
 		{name: "invalid JSON", status: 200, body: `invalid`, wantCalls: 2, wantRegisters: 1},
 		{name: "wrong episode", status: 200, body: `{"data":{"video_model_data":{"456":{"video_model":{"video_list":[]}}}}}`, wantCalls: 2, wantRegisters: 1},
-		{name: "transport error", err: io.ErrUnexpectedEOF, wantCalls: 2, wantRegisters: 1},
+		// Transport errors retry on the fallback host with a fresh
+		// identity, then walk the fallback routes, like empty 200s.
+		{name: "transport error", err: io.ErrUnexpectedEOF, wantCalls: 5, wantRegisters: 3},
 		{name: "cancel during GET", status: 200, cancel: true, wantCalls: 2, wantRegisters: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
