@@ -11,7 +11,7 @@ on:
   schedule:
     # 04:23 UTC = 12:23 Asia/Shanghai, daily. Off the hour:
     # GitHub drops/delays on-the-hour schedules under load.
-    - cron: "0 20 * * *"
+    - cron: "05 12 * * *"
 
 jobs:
   probe:
