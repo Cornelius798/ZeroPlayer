@@ -988,24 +988,54 @@ func validVideoIdentity(v *videoInfo) bool {
 // The model's video-info URL can negotiate HEVC even when all inline rows are
 // ByteVC2. Preserve the resource and authorization, changing only codec_type.
 // A negotiated model must identify the same content and full duration.
+// When a negotiated model still carries no compatible codec, further
+// codec_type values are tried in turn (protocol fact verified live
+// 2026-12-12: the endpoint accepts codec_type and force_codec=h264);
+// transport/business/identity failures stop immediately.
 func loadFallbackVideoInfo(ctx context.Context, model *videoInfo, negotiate bool) (*videoInfo, error) {
 	pb := activeProfile().raw.Playback
 	raw := parseFallback(model.FallbackAPI)
 	if raw == "" {
 		return nil, errors.New("接口未返回本集片源地址")
 	}
-	u, err := url.Parse(raw)
-	if err != nil || !trustedVideoInfoURL(u) {
+	base, err := url.Parse(raw)
+	if err != nil || !trustedVideoInfoURL(base) {
 		return nil, errors.New("片源返回了不受支持的视频信息地址")
 	}
-	if negotiate {
-		if !validVideoIdentity(model) {
-			return nil, errors.New("无法确认本集片源编号和完整时长")
-		}
-		q := u.Query()
-		q.Set("codec_type", firstNonEmpty(pb.CodecNegotiation.TargetCodecType, "1"))
-		u.RawQuery = q.Encode()
+	if !negotiate {
+		return fetchFallbackVideoInfo(ctx, base, model, false)
 	}
+	if !validVideoIdentity(model) {
+		return nil, errors.New("无法确认本集片源编号和完整时长")
+	}
+	target := firstNonEmpty(pb.CodecNegotiation.TargetCodecType, "1")
+	variants := []url.Values{
+		{"codec_type": {target}},
+		{"codec_type": {"0"}, "force_codec": {"h264"}},
+		{"codec_type": {"3"}},
+	}
+	var last *videoInfo
+	for _, variant := range variants {
+		u := *base
+		q := u.Query()
+		for k, values := range variant {
+			q[k] = append([]string(nil), values...)
+		}
+		u.RawQuery = q.Encode()
+		info, err := fetchFallbackVideoInfo(ctx, &u, model, true)
+		if err != nil {
+			return nil, err
+		}
+		last = info
+		if hasCompatibleVideo(info.rows()) {
+			return info, nil
+		}
+	}
+	return last, nil
+}
+
+func fetchFallbackVideoInfo(ctx context.Context, u *url.URL, model *videoInfo, negotiate bool) (*videoInfo, error) {
+	pb := activeProfile().raw.Playback
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, errors.New("视频信息地址格式无效")

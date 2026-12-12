@@ -235,6 +235,13 @@ type app struct {
 	updateDismissedFor string
 	pendingToast       string
 
+	// QR sign-in (web passport): the saved account, the QR image
+	// being shown, its status line, and whether polling runs.
+	account   *hongguo.Account
+	qrImage   ui.ImageSource
+	qrState   string
+	qrPolling bool
+
 	// Hot-updatable protocol policy status.
 	protocolStatus   hongguo.ProtocolStatus
 	protocolChecking bool
@@ -287,6 +294,7 @@ func newApp() *app {
 		current:        -1,
 		heroAt:         time.Now(),
 	}
+	a.loadAccount()
 	// The saved cap and age apply at once: newLibrary only knows the
 	// defaults, and the startup prune must use the user's own numbers.
 	a.lib.limit.Store(videoCacheSizes[st.VideoCache])

@@ -17,6 +17,8 @@ func (a *app) settingsPage(c *ui.Context) {
 	ui.Column(c).Gap(26).Padding(navHeight+28, pagePad, 56, pagePad).MaxWidth(860).Children(func() {
 		ui.Text(c, "设置").FontSize(28).FontWeight(800)
 
+		section(c, "账号", func() { a.accountRows(c) })
+
 		section(c, "播放", func() {
 			settingRow(c, "自动连播", "一集播完后自动播放下一集", func() {
 				ui.Switch(c.Key("auto"), &a.autoNext).Label("自动连播")

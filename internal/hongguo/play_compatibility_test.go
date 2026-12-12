@@ -100,7 +100,7 @@ func TestCodecNegotiationRejectsOtherContentAndInvalidResponses(t *testing.T) {
 		{name: "nonfinite source duration", sourceDuration: `"NaN"`, wantInfoCalls: 0},
 		{name: "business rejection", responseID: "same", responseDuration: "47.2", code: "110001", wantInfoCalls: 1},
 		{name: "nested business rejection", responseID: "same", responseDuration: "47.2", nestedCode: "1001", wantInfoCalls: 1},
-		{name: "still ByteVC2", responseID: "same", responseDuration: "47.2", codec: "bytevc2", wantInfoCalls: 1},
+		{name: "still ByteVC2", responseID: "same", responseDuration: "47.2", codec: "bytevc2", wantInfoCalls: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolatePlaybackSession(t)
@@ -321,5 +321,30 @@ func TestCodecNegotiationSharesResolutionDeadline(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("calls=%d", calls)
+	}
+}
+
+// When the first codec negotiation still returns only ByteVC2, the
+// force-h264 variant is tried next (2026-12-12).
+func TestCodecNegotiationForceH264SecondVariant(t *testing.T) {
+	oldClient := httpClient
+	t.Cleanup(func() { httpClient = oldClient })
+	calls := 0
+	httpClient = &http.Client{Transport: signingTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		q := req.URL.Query()
+		codec := "bytevc2"
+		if q.Get("force_codec") == "h264" {
+			codec = "h264"
+		}
+		return jsonResponse(fmt.Sprintf(`{"code":0,"video_info":{"code":0,"data":{"video_id":"same","video_duration":47.2,"video_list":[{"codec_type":%q,"main_url":"https://example.fqnovelvod.com/v.mp4","width":1280,"height":720}]}}}`, codec)), nil
+	})}
+	model := &videoInfo{VideoID: "same", Duration: 47.2, FallbackAPI: json.RawMessage(`"https://vas-lf-x.snssdk.com/video/fplay/same?codec_type=4"`)}
+	info, err := loadFallbackVideoInfo(context.Background(), model, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !hasCompatibleVideo(info.rows()) {
+		t.Fatalf("calls=%d rows=%v", calls, info.rows())
 	}
 }
