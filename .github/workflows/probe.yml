@@ -9,8 +9,9 @@ name: Probe
 on:
   workflow_dispatch:
   schedule:
-    # 01:00 UTC = 09:00 Asia/Shanghai, daily.
-    - cron: "0 1 * * *"
+    # 04:23 UTC = 12:23 Asia/Shanghai, daily. Off the hour:
+    # GitHub drops/delays on-the-hour schedules under load.
+    - cron: "23 4 * * *"
 
 jobs:
   probe:
